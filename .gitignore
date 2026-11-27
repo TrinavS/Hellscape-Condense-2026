@@ -2,6 +2,6 @@
 .env
 env
 
-/backend/engine/build
+/backend/core/build
 
 *.pyc
