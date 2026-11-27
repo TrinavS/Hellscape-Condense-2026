@@ -1,69 +1,158 @@
-import Image from "next/image";
+"use client";
+
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+
+type Section = "Overview" | "Live map" | "Vehicles" | "Drivers" | "Trips" | "RBAC";
+type Vehicle = { id: string; name: string; model: string; plate: string; status: "Available" | "On trip" | "Maintenance"; fuel: "Diesel" | "Petrol" | "CNG" | "EV"; level: number; capacity: string; driver: string; route: string };
+type Driver = { id: string; name: string; initials: string; contact: string; licence: string; experience: number; status: "Available" | "On trip" | "On leave" | "Suspended"; fatigue: "Low" | "Medium" | "High" };
+type Trip = { id: string; vehicle: string; route: string; driver: string; status: "In progress" | "Scheduled" | "Completed"; eta: string; distance: string; fuel: string };
+
+const initialVehicles: Vehicle[] = [
+  { id: "VH-2048", name: "Bluebird Express", model: "Tata Prima 5530.S", plate: "KA 03 MN 4821", status: "On trip", fuel: "Diesel", level: 68, capacity: "28,000 kg", driver: "Arjun Mehta", route: "Bengaluru → Chennai" },
+  { id: "VH-2046", name: "Coastal Runner", model: "Ashok Leyland 1920", plate: "KA 05 PQ 7204", status: "Available", fuel: "Diesel", level: 91, capacity: "16,000 kg", driver: "—", route: "—" },
+  { id: "VH-2041", name: "Green Mile", model: "Tata Ultra T.7 EV", plate: "KA 51 AC 1120", status: "On trip", fuel: "EV", level: 42, capacity: "7,500 kg", driver: "Priya Nair", route: "Mysuru → Bengaluru" },
+  { id: "VH-2038", name: "Northstar", model: "Eicher Pro 6048", plate: "TN 09 JK 2486", status: "Maintenance", fuel: "Diesel", level: 16, capacity: "35,000 kg", driver: "—", route: "—" },
+  { id: "VH-2035", name: "City Hopper", model: "Tata Ace Gold CNG", plate: "KA 01 AB 8316", status: "Available", fuel: "CNG", level: 74, capacity: "750 kg", driver: "—", route: "—" },
+  { id: "VH-2029", name: "Sunrise Haul", model: "BharatBenz 3528C", plate: "AP 39 BR 2029", status: "On trip", fuel: "Diesel", level: 23, capacity: "32,000 kg", driver: "Karan Singh", route: "Hyderabad → Vijayawada" },
+];
+const initialDrivers: Driver[] = [
+  { id: "DR-1024", name: "Arjun Mehta", initials: "AM", contact: "+91 98765 43210", licence: "HMV · KA-0420190012", experience: 8, status: "On trip", fatigue: "Low" },
+  { id: "DR-1021", name: "Priya Nair", initials: "PN", contact: "+91 98450 12345", licence: "HMV · KA-0520210008", experience: 5, status: "On trip", fatigue: "Medium" },
+  { id: "DR-1018", name: "Karan Singh", initials: "KS", contact: "+91 99887 65432", licence: "HMV · AP-0320170024", experience: 10, status: "On trip", fatigue: "Low" },
+  { id: "DR-1016", name: "Meera Iyer", initials: "MI", contact: "+91 98440 72918", licence: "HMV · KA-0820220015", experience: 4, status: "Available", fatigue: "Low" },
+  { id: "DR-1012", name: "Rohan Das", initials: "RD", contact: "+91 99001 16234", licence: "HMV · TN-1120180031", experience: 7, status: "Available", fatigue: "High" },
+  { id: "DR-1007", name: "Divya Rao", initials: "DR", contact: "+91 98451 60789", licence: "HMV · KA-0720200028", experience: 6, status: "On leave", fatigue: "Low" },
+];
+const initialTrips: Trip[] = [
+  { id: "TR-0832", vehicle: "Bluebird Express", route: "Bengaluru → Chennai", driver: "Arjun Mehta", status: "In progress", eta: "Today, 2:40 PM", distance: "347 km", fuel: "68%" },
+  { id: "TR-0829", vehicle: "Green Mile", route: "Mysuru → Bengaluru", driver: "Priya Nair", status: "In progress", eta: "Today, 12:15 PM", distance: "143 km", fuel: "42%" },
+  { id: "TR-0826", vehicle: "Sunrise Haul", route: "Hyderabad → Vijayawada", driver: "Karan Singh", status: "In progress", eta: "Today, 4:10 PM", distance: "274 km", fuel: "23%" },
+  { id: "TR-0822", vehicle: "Coastal Runner", route: "Bengaluru → Mangaluru", driver: "Meera Iyer", status: "Scheduled", eta: "Today, 1:30 PM", distance: "351 km", fuel: "91%" },
+  { id: "TR-0816", vehicle: "City Hopper", route: "Bengaluru city loop", driver: "Rohan Das", status: "Completed", eta: "Yesterday, 5:20 PM", distance: "62 km", fuel: "74%" },
+];
+const nav: { label: Section; icon: string; group?: string }[] = [
+  { label: "Overview", icon: "grid", group: "WORKSPACE" }, { label: "Live map", icon: "map" }, { label: "Vehicles", icon: "truck" }, { label: "Drivers", icon: "users" }, { label: "Trips", icon: "route" }, { label: "RBAC", icon: "shield", group: "MANAGEMENT" },
+];
+
+function Icon({ name, size = 18 }: { name: string; size?: number }) {
+  const common = { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true as const };
+  const paths: Record<string, ReactNode> = {
+    grid: <><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></>,
+    map: <><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15m6-12v15"/></>,
+    truck: <><path d="M3 6h11v12H3zM14 10h4l3 3v5h-7"/><circle cx="7.5" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></>,
+    users: <><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></>,
+    route: <><circle cx="6" cy="19" r="3"/><path d="M9 19h2a4 4 0 0 0 4-4V9a4 4 0 0 1 4-4h1"/><circle cx="18" cy="5" r="3"/></>,
+    shield: <><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11"/><path d="m9 12 2 2 4-4"/></>,
+    search: <><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></>,
+    bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></>,
+    sun: <><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></>,
+    moon: <path d="M20.8 14.2A8.5 8.5 0 0 1 9.8 3.2 8.5 8.5 0 1 0 20.8 14.2Z"/>,
+    plus: <><path d="M12 5v14M5 12h14"/></>,
+    arrow: <><path d="M5 12h14m-6-6 6 6-6 6"/></>,
+    down: <path d="m7 10 5 5 5-5"/>,
+    more: <><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></>,
+    pin: <><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></>,
+    clock: <><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></>,
+    fuel: <><path d="M3 22V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v17M3 12h12M7 7h4m8-1 2 2v9a2 2 0 0 1-4 0v-5h2"/></>,
+    close: <><path d="m18 6-12 12M6 6l12 12"/></>,
+    filter: <><path d="M4 7h16M7 12h10m-7 5h4"/></>,
+  };
+  return <svg {...common}>{paths[name] ?? paths.grid}</svg>;
+}
+
+function Badge({ children, tone = "neutral" }: { children: ReactNode; tone?: string }) { return <span className={`badge badge-${tone}`}><i />{children}</span>; }
+function Avatar({ initials, tint = "blue" }: { initials: string; tint?: string }) { return <span className={`avatar avatar-${tint}`}>{initials}</span>; }
+function StatusTone(status: string) { return ({ Available: "green", "On trip": "blue", "In progress": "blue", Scheduled: "amber", Completed: "neutral", Maintenance: "amber", "On leave": "neutral", Suspended: "red", Low: "green", Medium: "amber", High: "red", OWNER: "navy", HR: "teal", TRIP_MANAGER: "blue", VIEWER: "neutral" } as Record<string, string>)[status] ?? "neutral"; }
 
 export default function Home() {
-  return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
-  );
+  const [section, setSection] = useState<Section>("Overview");
+  const [vehicles, setVehicles] = useState(initialVehicles);
+  const [drivers, setDrivers] = useState(initialDrivers);
+  const [trips, setTrips] = useState(initialTrips);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("All statuses");
+  const [dark, setDark] = useState(false);
+  const [themeReady, setThemeReady] = useState(false);
+  const [role, setRole] = useState("OWNER");
+  const [modal, setModal] = useState<Section | null>(null);
+  const [toast, setToast] = useState("");
+  const [sort, setSort] = useState(true);
+  const canManageVehicles = role === "OWNER";
+  useEffect(() => {
+    const saved = window.localStorage.getItem("wayfinder-theme");
+    setDark(saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches);
+    setThemeReady(true);
+  }, []);
+  useEffect(() => {
+    if (!themeReady) return;
+    document.documentElement.classList.toggle("dark", dark);
+    window.localStorage.setItem("wayfinder-theme", dark ? "dark" : "light");
+  }, [dark, themeReady]);
+  const filteredVehicles = useMemo(() => vehicles.filter(v => `${v.id} ${v.name} ${v.model} ${v.plate}`.toLowerCase().includes(query.toLowerCase()) && (filter === "All statuses" || v.status === filter)).sort((a, b) => sort ? a.name.localeCompare(b.name) : b.name.localeCompare(a.name)), [vehicles, query, filter, sort]);
+  const filteredDrivers = useMemo(() => drivers.filter(d => `${d.id} ${d.name} ${d.licence}`.toLowerCase().includes(query.toLowerCase()) && (filter === "All statuses" || d.status === filter)), [drivers, query, filter]);
+  const filteredTrips = useMemo(() => trips.filter(t => `${t.id} ${t.vehicle} ${t.driver} ${t.route}`.toLowerCase().includes(query.toLowerCase()) && (filter === "All statuses" || t.status === filter)), [trips, query, filter]);
+  function notify(message: string) { setToast(message); window.setTimeout(() => setToast(""), 2800); }
+  function addVehicle(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const data = new FormData(event.currentTarget); const name = String(data.get("name") || "New fleet vehicle");
+    setVehicles(prev => [...prev, { id: `VH-${2000 + prev.length + 1}`, name, model: String(data.get("model") || "Fleet vehicle"), plate: String(data.get("plate") || "Registration pending"), status: "Available", fuel: "Diesel", level: 100, capacity: String(data.get("capacity") || "—"), driver: "—", route: "—" }]);
+    setModal(null); setQuery(""); setFilter("All statuses"); notify(`${name} added to your fleet`);
+  }
+  function addRecord(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const data = new FormData(event.currentTarget);
+    if (modal === "Drivers") { const name = String(data.get("name") || "New driver"); const initials = name.split(/\s+/).map(part=>part[0]).join("").slice(0,2).toUpperCase(); setDrivers(prev=>[{id:`DR-${1000+prev.length+1}`,name,initials,contact:String(data.get("contact")||"—"),licence:String(data.get("licence")||"Licence pending"),experience:Number(data.get("experience")||0),status:"Available",fatigue:"Low"},...prev]); notify(`${name} added to your driver directory`); }
+    if (modal === "Trips") { const vehicle=String(data.get("vehicle")||"New vehicle"); const route=String(data.get("route")||"Route pending"); setTrips(prev=>[{id:`TR-${800+prev.length+1}`,vehicle,route,driver:String(data.get("driver")||"Unassigned"),status:"Scheduled",eta:"To be confirmed",distance:"—",fuel:"100%"},...prev]); notify(`Trip for ${vehicle} scheduled`); }
+    setModal(null); setQuery(""); setFilter("All statuses");
+  }
+  function removeVehicle(vehicle: Vehicle) { if (!window.confirm(`Remove ${vehicle.name} from this demo fleet?`)) return; setVehicles(prev => prev.filter(v => v.id !== vehicle.id)); notify(`${vehicle.name} removed`); }
+  const navTo = (next: Section) => { setSection(next); setQuery(""); setFilter("All statuses"); };
+
+  return <main className={`app-frame ${dark ? "theme-dark" : ""}`}>
+    <aside className="sidebar">
+      <a className="brand" href="#overview" onClick={e => {e.preventDefault(); navTo("Overview");}}><span className="brand-mark"><Icon name="route" size={21}/></span><span>wayfinder<span className="brand-period">.</span><small>FLEET INTELLIGENCE</small></span></a>
+      <div className="workspace-switch"><span className="workspace-icon">N</span><span><strong>Northstar Logistics</strong><small>Operations workspace</small></span><Icon name="down" size={15}/></div>
+      <nav className="primary-nav" aria-label="Main navigation">{nav.map((item, i) => <div key={item.label}>{item.group && <p className={`nav-group ${i ? "nav-group-later" : ""}`}>{item.group}</p>}<button className={`nav-link ${section === item.label ? "active" : ""}`} onClick={() => navTo(item.label)}><Icon name={item.icon}/><span>{item.label}</span>{item.label === "Live map" && <span className="live-dot"/>}{item.label === "Trips" && <span className="nav-count">3</span>}</button></div>)}</nav>
+      <div className="sidebar-bottom"><div className="plan-card"><div className="plan-head"><span>Fleet health</span><span className="health-indicator"/> </div><strong>Looking good</strong><p>All systems operational</p><div className="plan-meter"><span/></div><small>3 of 24 vehicles on the road</small></div><button className="profile-button" onClick={() => notify("Account settings are coming soon")}><Avatar initials="SC" tint="teal"/><span><strong>Sam Chen</strong><small>Fleet administrator</small></span><Icon name="more"/></button></div>
+    </aside>
+
+    <section className="main-area">
+      <header className="topbar"><div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>{section}</strong></div><div className="top-actions"><span className="connection"><i/>All systems operational</span><button className="icon-button theme-toggle" aria-label="Toggle color theme" onClick={() => setDark(!dark)}><Icon name={dark ? "sun" : "moon"}/></button><button className="icon-button notification-button" aria-label="Notifications" onClick={() => notify("You’re all caught up")}><Icon name="bell"/><i/></button><span className="top-divider"/><button className="top-user" onClick={() => notify("Signed in as Sam Chen")}><Avatar initials="SC" tint="teal"/><Icon name="down" size={14}/></button></div></header>
+      <div className="content">
+        <div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-line"/>SATURDAY, NOVEMBER 28, 2026</div><h1>{section === "Overview" ? "Good morning, Sam" : section}</h1><p>{section === "Overview" ? "Here’s what’s happening across your fleet today." : section === "Live map" ? "A live view of every vehicle moving across your network." : section === "RBAC" ? "Manage workspace access and role permissions." : `Manage your ${section.toLowerCase()} across the Northstar network.`}</p></div><div className="heading-actions"><div className="date-chip"><Icon name="clock" size={15}/>Last updated <strong>just now</strong></div>{(section === "Vehicles" || section === "Drivers" || section === "Trips") && (canManageVehicles || (section === "Drivers" && role === "HR") || (section === "Trips" && role === "TRIP_MANAGER")) && <button className="button-primary" onClick={() => setModal(section)}><Icon name="plus" size={17}/>Add {section === "Vehicles" ? "vehicle" : section === "Drivers" ? "driver" : "trip"}</button>}</div></div>
+
+        {section === "Overview" && <>
+          <div className="stats-grid">
+            <article className="stat-card"><div className="stat-top"><span className="stat-label">Fleet vehicles</span><span className="stat-icon navy-icon"><Icon name="truck"/></span></div><div className="stat-value">24 <span className="stat-change positive">↑ 2</span></div><div className="stat-foot">vs. last month <span className="foot-sep">·</span> <strong>18 available</strong></div><div className="mini-bars"><i/><i/><i/><i/><i/><i/><i/><i/><i/><i/><i/><i/></div></article>
+            <article className="stat-card"><div className="stat-top"><span className="stat-label">Drivers on duty</span><span className="stat-icon ocean-icon"><Icon name="users"/></span></div><div className="stat-value">18 <span className="stat-change positive">↑ 3</span></div><div className="stat-foot">of 22 total drivers <span className="foot-sep">·</span> <strong>4 on leave</strong></div><div className="avatar-stack"><Avatar initials="AM"/><Avatar initials="PN" tint="teal"/><Avatar initials="KS" tint="gold"/><Avatar initials="+15" tint="pale"/></div></article>
+            <article className="stat-card"><div className="stat-top"><span className="stat-label">Active trips</span><span className="stat-icon teal-icon"><Icon name="route"/></span></div><div className="stat-value">12 <span className="stat-change neutral-change">On schedule</span></div><div className="stat-foot">3 arriving in the next <strong>2 hours</strong></div><div className="trip-progress"><span style={{width:"67%"}}/><span style={{width:"40%"}}/><span style={{width:"83%"}}/><span style={{width:"55%"}}/></div></article>
+            <article className="stat-card"><div className="stat-top"><span className="stat-label">Fleet utilisation</span><span className="stat-icon charcoal-icon"><Icon name="grid"/></span></div><div className="stat-value">76<span className="value-unit">%</span><span className="stat-change positive">↑ 4.2%</span></div><div className="stat-foot">Healthy range <strong>65–85%</strong></div><div className="util-track"><span/></div></article>
+          </div>
+          <div className="overview-grid"><section className="panel map-panel"><div className="panel-heading"><div><div className="panel-title">Live fleet activity <span className="tiny-live"><i/>LIVE</span></div><p>Vehicle positions across southern India</p></div><button className="subtle-button" onClick={() => navTo("Live map")}>Full map <Icon name="arrow" size={15}/></button></div><div className="map-visual"><div className="map-grid-lines"/><svg className="map-roads" viewBox="0 0 760 340" preserveAspectRatio="none" aria-label="Stylized map showing routes between Bengaluru, Chennai, Mysuru and Hyderabad"><path className="road-shadow" d="M170 226 C250 188 302 182 382 154 S506 98 617 78 M170 226 C135 178 127 134 151 75 M170 226 C266 264 347 282 461 282 M382 154 C414 119 449 91 500 49 M382 154 C359 102 352 75 369 42 M382 154 C423 196 448 240 461 282"/><path className="road-main" d="M170 226 C250 188 302 182 382 154 S506 98 617 78 M170 226 C135 178 127 134 151 75 M170 226 C266 264 347 282 461 282 M382 154 C414 119 449 91 500 49 M382 154 C359 102 352 75 369 42 M382 154 C423 196 448 240 461 282"/><path className="route-line" d="M170 226 C250 188 302 182 382 154 S506 98 617 78"/><path className="route-line secondary-route" d="M170 226 C135 178 127 134 151 75"/><path className="route-line third-route" d="M170 226 C266 264 347 282 461 282"/></svg><span className="map-city city-blr">Bengaluru<small>18 vehicles</small></span><span className="map-city city-chn">Chennai</span><span className="map-city city-mys">Mysuru</span><span className="map-city city-hyd">Hyderabad</span><span className="map-city city-vij">Vijayawada</span><span className="map-city city-hub">Mangaluru</span><button className="vehicle-pin pin-one" aria-label="Bluebird Express, on trip"><Icon name="truck" size={14}/></button><button className="vehicle-pin pin-two" aria-label="Green Mile, on trip"><Icon name="truck" size={14}/></button><button className="vehicle-pin pin-three" aria-label="Sunrise Haul, low fuel"><Icon name="truck" size={14}/><i/></button><span className="map-legend"><i className="legend-teal"/>On trip <i className="legend-navy"/>Available</span><button className="map-zoom" onClick={() => navTo("Live map")}>＋<span>−</span></button><span className="map-attribution">Map data · Northstar Fleet</span></div><div className="map-footer"><span><i className="legend-teal"/>12 on the move</span><span><i className="legend-navy"/>8 available</span><span><i className="legend-amber"/>2 in maintenance</span><button onClick={() => navTo("Live map")}>View all 24 vehicles <Icon name="arrow" size={14}/></button></div></section>
+            <section className="panel schedule-panel"><div className="panel-heading"><div><div className="panel-title">Today&apos;s schedule</div><p>Upcoming arrivals and departures</p></div><button className="more-button" aria-label="Schedule options" onClick={() => navTo("Trips")}><Icon name="more"/></button></div><div className="schedule-date"><span className="calendar-day">28</span><span><strong>Saturday</strong><small>November 2026</small></span><button className="subtle-button">Today <Icon name="down" size={14}/></button></div><div className="schedule-list">{[{time:"10:45",meridiem:"AM",title:"Mysuru → Bengaluru",desc:"Green Mile · Priya Nair",tone:"teal",tag:"ARRIVING"},{time:"12:15",meridiem:"PM",title:"Bengaluru → Chennai",desc:"Bluebird Express · Arjun M.",tone:"blue",tag:"IN TRANSIT"},{time:"01:30",meridiem:"PM",title:"Bengaluru → Mangaluru",desc:"Coastal Runner · Meera I.",tone:"amber",tag:"DEPARTING"},{time:"04:10",meridiem:"PM",title:"Hyderabad → Vijayawada",desc:"Sunrise Haul · Karan Singh",tone:"blue",tag:"IN TRANSIT"}].map(x=><div className="schedule-item" key={x.time}><div className="schedule-time">{x.time}<small>{x.meridiem}</small></div><div className={`schedule-rail rail-${x.tone}`}><i/></div><div className="schedule-info"><div><strong>{x.title}</strong><span className={`schedule-tag tag-${x.tone}`}>{x.tag}</span></div><p>{x.desc}</p></div></div>)}</div><button className="schedule-link" onClick={() => navTo("Trips")}>View trip schedule <Icon name="arrow" size={15}/></button></section></div>
+          <FleetTable vehicles={filteredVehicles.slice(0, 5)} onView={() => navTo("Vehicles")} onRemove={removeVehicle} canManage={canManageVehicles}/>
+        </>}
+
+        {section === "Live map" && <section className="panel full-map-panel"><div className="panel-heading"><div><div className="panel-title">Fleet locations <span className="tiny-live"><i/>LIVE</span></div><p>GPS positions update every 15 seconds · Demo view</p></div><div className="map-filter-chips"><button className="chip-selected"><i className="legend-teal"/>On trip <b>3</b></button><button><i className="legend-navy"/>Available <b>2</b></button><button><i className="legend-amber"/>Maintenance <b>1</b></button></div></div><div className="map-visual big-map"><div className="map-grid-lines"/><svg className="map-roads" viewBox="0 0 1100 560" preserveAspectRatio="none"><path className="road-shadow" d="M260 365 C380 310 435 292 564 248 S750 170 910 138 M260 365 C200 275 190 200 228 115 M260 365 C420 428 540 460 680 458 M564 248 C620 180 665 122 744 68 M564 248 C520 160 515 112 540 60 M564 248 C630 325 670 390 680 458"/><path className="road-main" d="M260 365 C380 310 435 292 564 248 S750 170 910 138 M260 365 C200 275 190 200 228 115 M260 365 C420 428 540 460 680 458 M564 248 C620 180 665 122 744 68 M564 248 C520 160 515 112 540 60 M564 248 C630 325 670 390 680 458"/><path className="route-line" d="M260 365 C380 310 435 292 564 248 S750 170 910 138"/><path className="route-line secondary-route" d="M260 365 C200 275 190 200 228 115"/></svg>{[["Bengaluru","city-blr"],["Chennai","city-chn"],["Mysuru","city-mys"],["Hyderabad","city-hyd"],["Vijayawada","city-vij"],["Mangaluru","city-hub"]].map(([city,cls])=><span className={`map-city ${cls}`} key={city}>{city}</span>)}<button className="vehicle-pin pin-one"><Icon name="truck" size={14}/></button><button className="vehicle-pin pin-two"><Icon name="truck" size={14}/></button><button className="vehicle-pin pin-three"><Icon name="truck" size={14}/><i/></button><span className="map-legend"><i className="legend-teal"/>On trip <i className="legend-navy"/>Available</span><button className="map-zoom">＋<span>−</span></button><span className="map-attribution">Map data · Northstar Fleet</span></div><div className="full-map-list">{vehicles.filter(v=>v.status==="On trip").map(v=><div key={v.id}><span className="vehicle-list-pin"><Icon name="truck" size={16}/></span><span><strong>{v.name}</strong><small>{v.route} · {v.driver}</small></span><span className="fuel-mini"><span style={{width:`${v.level}%`}}/></span><b>{v.level}%</b></div>)}</div></section>}
+
+        {section === "Vehicles" && <FleetTable vehicles={filteredVehicles} onView={() => setModal("Vehicles")} onRemove={removeVehicle} canManage={canManageVehicles} standalone query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} sort={() => setSort(!sort)} sortAsc={sort}/>}
+        {section === "Drivers" && <DataPanel title="Driver directory" subtitle={`${filteredDrivers.length} drivers in your fleet`} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} filters={["All statuses","Available","On trip","On leave","Suspended"]}><table><thead><tr><th>DRIVER</th><th>CONTACT</th><th>LICENCE</th><th>EXPERIENCE</th><th>FATIGUE</th><th>STATUS</th><th/></tr></thead><tbody>{filteredDrivers.map(d=><tr key={d.id}><td><div className="person-cell"><Avatar initials={d.initials}/><span><strong>{d.name}</strong><small>{d.id}</small></span></div></td><td>{d.contact}</td><td>{d.licence}</td><td>{d.experience} years</td><td><Badge tone={StatusTone(d.fatigue)}>{d.fatigue}</Badge></td><td><Badge tone={StatusTone(d.status)}>{d.status}</Badge></td><td><button className="more-button" onClick={()=>notify(`${d.name} · ${d.contact}`)}><Icon name="more"/></button></td></tr>)}</tbody></table></DataPanel>}
+        {section === "Trips" && <TripsPanel trips={filteredTrips} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter}/>}
+        {section === "RBAC" && <RBACPanel role={role} setRole={setRole} notify={notify}/>}
+      </div>
+      <footer className="page-footer"><span>© 2026 Northstar Logistics</span><span><i/>Data shown is sample fleet information</span><a href="#help" onClick={e=>{e.preventDefault();notify("Help center is coming soon")}}>Help & feedback <Icon name="arrow" size={12}/></a></footer>
+    </section>
+    {modal && <div className="modal-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(null)}}><form className="modal-card" onSubmit={modal === "Vehicles" ? addVehicle : addRecord}><div className="modal-head"><div><span className="modal-icon"><Icon name={modal === "Vehicles" ? "truck" : modal === "Drivers" ? "users" : "route"}/></span><div><h2>Add a {modal === "Vehicles" ? "vehicle" : modal === "Drivers" ? "driver" : "trip"}</h2><p>{modal === "Vehicles" ? "Add a vehicle to your fleet directory." : modal === "Drivers" ? "Add a driver to your fleet directory." : "Schedule a new fleet trip."}</p></div></div><button type="button" className="icon-button" onClick={()=>setModal(null)} aria-label="Close dialog"><Icon name="close"/></button></div>{modal === "Vehicles" ? <><label>Vehicle name<input name="name" placeholder="e.g. Bluebird Express" required autoFocus/></label><label>Model<input name="model" placeholder="e.g. Tata Prima 5530.S" required/></label><div className="form-row"><label>Registration number<input name="plate" placeholder="KA 01 AB 1234" required/></label><label>Max capacity<input name="capacity" placeholder="e.g. 16,000 kg"/></label></div><div className="modal-note"><Icon name="shield" size={15}/> Vehicles are initially set to Available. You can update status from the fleet table.</div></> : modal === "Drivers" ? <><label>Driver name<input name="name" placeholder="e.g. Meera Iyer" required autoFocus/></label><div className="form-row"><label>Contact number<input name="contact" placeholder="+91 98765 43210" required/></label><label>Years of experience<input name="experience" type="number" min="0" placeholder="5"/></label></div><label>Licence number &amp; type<input name="licence" placeholder="HMV · KA-0120240001" required/></label></> : <><label>Route<input name="route" placeholder="e.g. Bengaluru → Chennai" required autoFocus/></label><div className="form-row"><label>Vehicle<input name="vehicle" placeholder="Choose available vehicle" required/></label><label>Driver<input name="driver" placeholder="Choose available driver" required/></label></div><div className="modal-note"><Icon name="route" size={15}/> Choose vehicles and drivers marked Available in the fleet directory.</div></>}<div className="modal-actions"><button type="button" className="button-secondary" onClick={()=>setModal(null)}>Cancel</button><button className="button-primary" type="submit"><Icon name="plus" size={16}/>Add {modal === "Vehicles" ? "vehicle" : modal === "Drivers" ? "driver" : "trip"}</button></div></form></div>}
+    {toast && <div className="toast"><span className="toast-check">✓</span>{toast}</div>}
+  </main>;
 }
+
+function TableToolbar({ query, setQuery, filter, setFilter, filters, action }: { query: string; setQuery: (s:string)=>void; filter: string; setFilter: (s:string)=>void; filters: string[]; action?: ReactNode }) { return <div className="table-toolbar"><label className="search-box"><Icon name="search" size={16}/><input placeholder="Search by name, ID or route..." value={query} onChange={e=>setQuery(e.target.value)}/><kbd>⌘ K</kbd></label><label className="select-wrap"><Icon name="filter" size={15}/><select value={filter} onChange={e=>setFilter(e.target.value)}>{filters.map(f=><option key={f}>{f}</option>)}</select><Icon name="down" size={14}/></label>{action}</div>; }
+
+function FleetTable({ vehicles, onView, onRemove, canManage, standalone=false, query="", setQuery=()=>{}, filter="All statuses", setFilter=()=>{}, sort=()=>{}, sortAsc=true }: { vehicles: Vehicle[]; onView: ()=>void; onRemove:(v:Vehicle)=>void; canManage:boolean; standalone?:boolean; query?:string; setQuery?:(s:string)=>void; filter?:string; setFilter?:(s:string)=>void; sort?:()=>void; sortAsc?:boolean }) {
+  return <section className={`panel fleet-panel ${standalone ? "standalone-table" : ""}`}><div className="panel-heading"><div><div className="panel-title">{standalone ? "Vehicle directory" : "Fleet overview"}</div><p>{standalone ? `${vehicles.length} sample vehicles` : "A snapshot of your active vehicles"}</p></div>{!standalone && <button className="subtle-button" onClick={onView}>All vehicles <Icon name="arrow" size={15}/></button>}</div>{standalone&&<TableToolbar query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} filters={["All statuses","Available","On trip","Maintenance"]} action={canManage&&<button className="button-primary compact" onClick={onView}><Icon name="plus" size={16}/>Add vehicle</button>}/>}<div className="table-scroll"><table><thead><tr><th>VEHICLE</th><th>REGISTRATION</th><th><button className="sort-button" onClick={sort}>VEHICLE NAME <span>{sortAsc?"↑":"↓"}</span></button></th><th>STATUS</th><th>FUEL</th><th>CAPACITY</th><th>{standalone?"":""}</th></tr></thead><tbody>{vehicles.map(v=><tr key={v.id}><td><div className="vehicle-cell"><span className={`vehicle-cell-icon ${v.fuel === "EV" ? "ev-icon" : ""}`}><Icon name="truck" size={17}/></span><span><strong>{v.model}</strong><small>{v.id}</small></span></div></td><td className="registration">{v.plate}</td><td>{v.name}</td><td><Badge tone={StatusTone(v.status)}>{v.status}</Badge></td><td><div className="fuel-cell"><span className={`fuel-track ${v.level < 25 ? "fuel-low" : ""}`}><i style={{width:`${v.level}%`}}/></span><span>{v.fuel === "EV" ? "Battery" : v.fuel} · {v.level}%</span></div></td><td>{v.capacity}</td><td><button className="more-button" aria-label={`Actions for ${v.name}`} onClick={()=>canManage?onRemove(v):onView()}><Icon name="more"/></button></td></tr>)}</tbody></table>{vehicles.length===0&&<div className="empty-state"><span><Icon name="search"/></span><strong>No vehicles match your search</strong><p>Try a different name, ID, or status.</p></div>}</div><div className="table-pagination"><span>Sample rows <strong>{vehicles.length}</strong></span><div><button disabled>← Previous</button><button disabled>Next →</button></div></div></section>;
+}
+
+function DataPanel({ title, subtitle, query, setQuery, filter, setFilter, filters, children }: {title:string;subtitle:string;query:string;setQuery:(s:string)=>void;filter:string;setFilter:(s:string)=>void;filters:string[];children:ReactNode}) { return <section className="panel data-panel"><div className="panel-heading"><div><div className="panel-title">{title}</div><p>{subtitle}</p></div></div><TableToolbar query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} filters={filters}/><div className="table-scroll">{children}</div><div className="table-pagination"><span>Sample rows <strong>{subtitle.split(" ")[0]}</strong></span><div><button disabled>← Previous</button><button disabled>Next →</button></div></div></section>; }
+
+function TripsPanel({trips,query,setQuery,filter,setFilter}:{trips:Trip[];query:string;setQuery:(s:string)=>void;filter:string;setFilter:(s:string)=>void}) { const [tab,setTab]=useState("Current");const rows=trips.filter(t=>tab==="Current"?t.status!=="Completed":t.status==="Completed");return <section className="panel data-panel"><div className="panel-heading"><div><div className="panel-title">Trip management</div><p>Track active journeys and browse completed deliveries.</p></div><div className="trip-kpis"><span><i/>3 in progress</span><span><i/>8 scheduled</span></div></div><div className="trip-tabs"><button className={tab==="Current"?"selected":""} onClick={()=>setTab("Current")}>Current <span>11</span></button><button className={tab==="History"?"selected":""} onClick={()=>setTab("History")}>History <span>248</span></button></div><TableToolbar query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} filters={["All statuses","In progress","Scheduled","Completed"]}/><div className="table-scroll"><table><thead><tr><th>TRIP / VEHICLE</th><th>ROUTE</th><th>DRIVER</th><th>STATUS</th><th>ETA</th><th>DISTANCE</th><th>FUEL</th></tr></thead><tbody>{rows.map(t=><tr key={t.id}><td><div className="trip-id"><strong>{t.id}</strong><small>{t.vehicle}</small></div></td><td><span className="route-text">{t.route}</span></td><td>{t.driver}</td><td><Badge tone={StatusTone(t.status)}>{t.status}</Badge></td><td>{t.eta}</td><td>{t.distance}</td><td><div className="fuel-cell"><span className={`fuel-track ${parseInt(t.fuel)<25?"fuel-low":""}`}><i style={{width:t.fuel}}/></span>{t.fuel}</div></td></tr>)}</tbody></table>{!rows.length&&<div className="empty-state"><strong>No trips found</strong><p>Try changing your search or selected tab.</p></div>}</div><div className="table-pagination"><span>Showing <strong>{rows.length}</strong> trips</span><div><button disabled>← Previous</button><button>Next →</button></div></div></section>; }
+
+function RBACPanel({role,setRole,notify}:{role:string;setRole:(r:string)=>void;notify:(s:string)=>void}) { const people=[{n:"Sam Chen",e:"sam.chen@northstar.io",i:"SC",r:"OWNER"},{n:"Arjun Mehta",e:"arjun.mehta@northstar.io",i:"AM",r:"TRIP_MANAGER"},{n:"Priya Nair",e:"priya.nair@northstar.io",i:"PN",r:"HR"},{n:"Rohan Das",e:"rohan.das@northstar.io",i:"RD",r:"VIEWER"}];return <div className="rbac-layout"><section className="panel data-panel users-panel"><div className="panel-heading"><div><div className="panel-title">Workspace members</div><p>Manage who can access your fleet workspace.</p></div><button className="button-primary compact" onClick={()=>notify("Invite flow will be available when user management API is connected")}><Icon name="plus" size={16}/>Invite member</button></div><div className="member-list">{people.map(p=><div className="member-row" key={p.e}><Avatar initials={p.i}/><span><strong>{p.n}</strong><small>{p.e}</small></span><Badge tone={StatusTone(p.r)}>{p.r.replace("_"," ")}</Badge><select aria-label={`Role for ${p.n}`} value={p.n==="Sam Chen"?role:p.r} disabled={p.n==="Sam Chen"} onChange={()=>notify(`Role changes for ${p.n} need the users API`)}><option>OWNER</option><option>TRIP_MANAGER</option><option>HR</option><option>VIEWER</option></select><button className="more-button" onClick={()=>notify(`${p.n} · ${p.e}`)}><Icon name="more"/></button></div>)}</div><div className="rbac-note"><Icon name="shield" size={16}/><span>Role changes are shown as a UI preview. Connect a user management API to save changes.</span></div></section><section className="panel role-panel"><div className="panel-heading"><div><div className="panel-title">Your access preview</div><p>Switch roles to preview permissions.</p></div></div><label className="role-select-label">ACTIVE ROLE<select value={role} onChange={e=>setRole(e.target.value)}><option>OWNER</option><option>TRIP_MANAGER</option><option>HR</option><option>VIEWER</option></select></label><div className="permission-list">{[["View dashboard & map",true],["View vehicles, trips & drivers",true],["Manage vehicle records",role==="OWNER"],["Manage trips",role==="OWNER"||role==="TRIP_MANAGER"],["Manage driver records",role==="OWNER"||role==="HR"],["Manage users & roles",role==="OWNER"]].map(([label,yes])=><div key={String(label)}><span>{label}</span><b className={yes?"permission-yes":"permission-no"}>{yes?"✓":"—"}</b></div>)}</div><p className="rbac-footnote">Permissions control which actions appear in the interface. Your backend should enforce access on every request.</p></section></div>; }
