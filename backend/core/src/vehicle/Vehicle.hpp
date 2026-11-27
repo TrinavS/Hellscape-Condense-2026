@@ -1,9 +1,9 @@
 #pragma once
 
 // types
-#include "../types/Fuel.hpp"
-#include "../types/Position.hpp"
-#include "../types/Status.hpp"
+#include "../model/Fuel.hpp"
+#include "../model/Position.hpp"
+#include "../model/Status.hpp"
 
 // std
 #include <stdexcept>
@@ -30,6 +30,8 @@ namespace vehicle
             
             double getCapacity() const { return capacity; }
             double getMaxCapacity() const {return maxCapacity; }
+
+            // setter
             void setCapacity(double capacity) {
                 if(capacity > maxCapacity) throw std::logic_error("capacity > Max Capacity");
                 if(capacity < 0) throw std::logic_error("capacity < 0");
