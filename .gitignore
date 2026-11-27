@@ -1,12 +1,13 @@
-# Environment variables
+# Environment files
 .env
 .env.*
-
-# Allow example environment file
 !.env.example
 
-# Python files
+# Python
 __pycache__/
 *.py[cod]
 venv/
 .venv/
+
+# VS Code
+.vscode/
