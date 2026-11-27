@@ -1,0 +1,12 @@
+# Environment variables
+.env
+.env.*
+
+# Allow example environment file
+!.env.example
+
+# Python files
+__pycache__/
+*.py[cod]
+venv/
+.venv/
