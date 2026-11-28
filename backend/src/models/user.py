@@ -1,7 +1,7 @@
 import uuid
 from mongoengine import Document, UUIDField, StringField
 
-ROLES = ("ADMIN", "FLEET_MANAGER", "DISPATCHER", "HR")
+ROLES = ("ADMIN", "FLEET_MANAGER", "DISPATCHER", "DRIVER")
 
 class User(Document):
     meta = {"collection": "users"}
@@ -19,3 +19,4 @@ class User(Document):
             "email": self.email,
             "role": self.role
         }
+    

@@ -5,14 +5,19 @@ from .src.routes.test import test_bp
 from .src.routes.driver import driver_bp
 from .src.routes.vehicle import vehicle_bp
 from .src.routes.trips import trips_bp
+from .src.auth.auth import auth_bp
+from flask_jwt_extended import JWTManager
+
 
 app = Flask(__name__)
+jwt = JWTManager(app)
 
 # blueprints
 app.register_blueprint(test_bp) # /api/test
 app.register_blueprint(driver_bp) # /api/driver
 app.register_blueprint(vehicle_bp) # /api/vehicle
-app.register_blueprint(trips_bp) # /api/trips
+app.register_blueprint(trips_bp) # /api/trip
+app.register_blueprint(auth_bp) # /api/auth
 
 if __name__ == "__main__":
     app.run(port=6050, debug=True)

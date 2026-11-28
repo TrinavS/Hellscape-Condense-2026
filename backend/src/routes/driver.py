@@ -1,4 +1,5 @@
 from flask import Blueprint, request
+from uuid import UUID
 
 from ..models.driver import Driver
 
@@ -69,3 +70,28 @@ def get_drivers():
             for driver in drivers
         }
     }, 200
+
+@driver_bp.delete("/<vehicle_id>")
+def delete_vehicle(vehicle_id):
+    try:
+        vehicle_id = UUID(vehicle_id)
+        driver = Driver.objects(vehicle_id=vehicle_id).first()
+
+        if not driver:
+            return {
+                "status": "failed",
+                "message": "Driver not found"
+            }, 404
+
+        driver.delete()
+
+        return {
+            "status": "success",
+            "message": "Driver deleted"
+        }, 200
+
+    except ValueError:
+        return {
+            "status": "failed",
+            "message": "Invalid vehicle ID"
+        }, 400
