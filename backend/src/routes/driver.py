@@ -42,3 +42,30 @@ def add_driver():
     except Exception as e:
         return {"status": "failed", "message": str(e)}, 500
 
+@driver_bp.get("/")
+def get_drivers():
+    prefix = request.args.get("prefix", "")
+    status = request.args.get("status")
+    limit = request.args.get("limit", 20, type=int)
+    license_type = request.args.get("license_type")
+
+    limit = max(1, min(limit, 100))
+
+    filters = {
+        "name__istartswith": prefix
+    }
+
+    if status:
+        filters["status"] = status.upper()
+
+    if license_type:
+        filters["license_type"] = license_type.upper()
+
+    drivers = Driver.objects(**filters).limit(limit)
+
+    return {
+        "drivers": {
+            str(driver.driver_id): driver.to_dict()
+            for driver in drivers
+        }
+    }, 200
