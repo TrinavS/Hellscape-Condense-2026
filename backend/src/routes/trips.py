@@ -1,9 +1,11 @@
 import logging
-
+import uuid 
 from flask import Blueprint, jsonify, request
 from pymongo.errors import PyMongoError
 
 from ..services import fleet_engine_service as fleet
+from ..models.trip import Trip
+from ..services.fleet_engine_service import release_vehicle
 
 log = logging.getLogger(__name__)
 
@@ -64,9 +66,11 @@ def assign_trip():
         return _fail("No vehicle available for this request", 404,
                      unassigned=result["unassigned"])
 
+    trip_ids = _save_trips(result, payload)
     body = {
         "status": "success",
         "reserved": result["reserved"],
+        "trip_ids": trip_ids,
         "assignments": result["assignments"],
         "routes": result["routes"],
         "unassigned": result["unassigned"],
@@ -75,3 +79,22 @@ def assign_trip():
         body["timings_ms"] = result["timings_ms"]
         body["attempts"] = result["attempts"]
     return jsonify(body), 200
+
+def _save_trips(result: dict, payload) -> list[str]:
+    if not result["reserved"]:
+        return []
+
+    trips = Trip.from_result(result, fleet.parse_requests(payload))
+    saved = []
+    try:
+        for trip in trips:
+            trip.save()
+            saved.append(trip)
+    except Exception:
+        log.exception("failed to save trips; rolling back reservations")
+        for trip in saved:
+            trip.delete()
+        for trip in trips:
+            release_vehicle(uuid.UUID(trip.vehicle_id), trip.weight)
+        raise
+    return [str(t.trip_id) for t in trips]

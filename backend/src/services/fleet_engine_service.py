@@ -139,7 +139,7 @@ def _engine_dir() -> Path:
     if override:
         return Path(override)
     # this file: backend/src/services/fleet_engine_service.py -> backend/core/build
-    return Path(__file__).resolve().parents[2] / "core" / "build"
+    return Path(__file__).resolve().parents[2] / "core" / "build" / "Release"
 
 
 def _load_engine():
