@@ -1,26 +1,15 @@
 from pymongo import MongoClient
 from dotenv import load_dotenv
-from urllib.parse import quote_plus
 import os
 
 # Load environment variables
 load_dotenv()
 
-# Get credentials
-username = os.getenv("DB_USERNAME")
-password = os.getenv("DB_PASSWORD")
-host = os.getenv("DB_HOST")
+DB_URI = os.getenv("DB_URI")
 
-if not all([username, password, host]):
-    print("ERROR: Missing MongoDB credentials in .env")
+if not DB_URI:
+    print("ERROR: Missing DB_URI in .env")
     exit()
-
-# Encode special characters
-username = quote_plus(username)
-password = quote_plus(password)
-
-# Build MongoDB connection URL
-DB_URI = f"mongodb+srv://{username}:{password}@{host}/?retryWrites=true&w=majority"
 
 try:
     print("Connecting to MongoDB Atlas...")
