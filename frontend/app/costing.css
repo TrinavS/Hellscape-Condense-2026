@@ -2,18 +2,18 @@
 .costing-page {
   --cost-canvas: #f3f6f5;
   --cost-panel: #ffffff;
-  --cost-ink: #1b2b35;
-  --cost-muted: #788792;
-  --cost-line: #e1e9ec;
-  --cost-soft: #f5f8f9;
+  --cost-ink: #263746;
+  --cost-muted: #647680;
+  --cost-line: #dbe5e9;
+  --cost-soft: #f6f8f9;
   --cost-blue: #247ba0;
   --cost-blue-soft: #e9f3f7;
-  --cost-green: #2b8f7c;
-  --cost-green-soft: #e8f5f1;
-  --cost-orange: #be8340;
-  --cost-orange-soft: #fbf2e7;
-  --cost-purple: #6f75b8;
-  --cost-purple-soft: #eeeff9;
+  --cost-green: #247ba0;
+  --cost-green-soft: #e8f2f6;
+  --cost-orange: #247ba0;
+  --cost-orange-soft: #e8f2f6;
+  --cost-purple: #247ba0;
+  --cost-purple-soft: #e8f2f6;
   display: grid;
   gap: 14px;
   color: var(--cost-ink);
@@ -445,29 +445,29 @@
 
 .costing-page.costing-dark {
   --cost-canvas: #000000;
-  --cost-panel: #050505;
+  --cost-panel: #000000;
   --cost-ink: #ffffff;
-  --cost-muted: #c5d0d6;
-  --cost-line: #263b46;
-  --cost-soft: #0b0e10;
+  --cost-muted: #ffffff;
+  --cost-line: #247ba0;
+  --cost-soft: #050505;
   --cost-blue: #247ba0;
-  --cost-blue-soft: #102b38;
-  --cost-green: #65bda5;
-  --cost-green-soft: #0d2922;
-  --cost-orange: #dda65f;
-  --cost-orange-soft: #2d2013;
-  --cost-purple: #a4a8ee;
-  --cost-purple-soft: #1d1e33;
+  --cost-blue-soft: #000000;
+  --cost-green: #247ba0;
+  --cost-green-soft: #000000;
+  --cost-orange: #247ba0;
+  --cost-orange-soft: #000000;
+  --cost-purple: #247ba0;
+  --cost-purple-soft: #000000;
   color: var(--cost-ink);
 }
 
 .costing-dark .costing-panel, .costing-dark .costing-metric-card { box-shadow: none; }
-.costing-dark .costing-fuel-switcher button.costing-selected-fuel { background: #171c20; }
-.costing-dark .costing-fuel-tag.costing-blue, .costing-dark .costing-fuel-glyph.costing-blue { color: #91d4f2; }
-.costing-dark .costing-fuel-tag.costing-petrol, .costing-dark .costing-fuel-glyph.costing-petrol { color: #c9caff; }
-.costing-dark .costing-fuel-tag.costing-diesel, .costing-dark .costing-fuel-glyph.costing-diesel { color: #edc18a; }
-.costing-dark .costing-fuel-tag.costing-cng, .costing-dark .costing-fuel-glyph.costing-cng { color: #9addca; }
-.costing-dark .costing-notice { background: #050505; }
+.costing-dark .costing-fuel-switcher button.costing-selected-fuel { background: #247ba0; }
+.costing-dark .costing-fuel-tag.costing-blue, .costing-dark .costing-fuel-glyph.costing-blue { background: #247ba0; color: #fff; }
+.costing-dark .costing-fuel-tag.costing-petrol, .costing-dark .costing-fuel-glyph.costing-petrol { background: #247ba0; color: #fff; }
+.costing-dark .costing-fuel-tag.costing-diesel, .costing-dark .costing-fuel-glyph.costing-diesel { background: #247ba0; color: #fff; }
+.costing-dark .costing-fuel-tag.costing-cng, .costing-dark .costing-fuel-glyph.costing-cng { background: #247ba0; color: #fff; }
+.costing-dark .costing-notice { background: #000; }
 
 @media (max-width: 1080px) {
   .costing-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -503,3 +503,9 @@
   .costing-bar-track span, .costing-primary-button { transition: none; }
 }
 
+
+.costing-panel,.costing-metric-card{border-radius:10px;border-color:var(--cost-line)}
+.costing-dark .costing-panel,.costing-dark .costing-metric-card,.costing-dark .costing-notice,.costing-dark .costing-calculation-result,.costing-dark .costing-measured-results,.costing-dark .costing-formula-box{background:#000;border-color:#247ba0;color:#fff}
+.costing-dark .costing-fuel-switcher{background:#000;border-color:#247ba0}
+.costing-dark .costing-fuel-switcher button.costing-selected-fuel{background:#247ba0;color:#fff}
+.costing-dark .costing-fuel-tag.costing-blue,.costing-dark .costing-fuel-tag.costing-petrol,.costing-dark .costing-fuel-tag.costing-diesel,.costing-dark .costing-fuel-tag.costing-cng,.costing-dark .costing-fuel-glyph.costing-blue,.costing-dark .costing-fuel-glyph.costing-petrol,.costing-dark .costing-fuel-glyph.costing-diesel,.costing-dark .costing-fuel-glyph.costing-cng{background:#247ba0;color:#fff}
