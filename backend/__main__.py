@@ -10,10 +10,9 @@ app = Flask(__name__)
 
 # blueprints
 app.register_blueprint(test_bp) # /api/test
-
-app.register_blueprint(driver_bp)
-app.register_blueprint(vehicle_bp)
-app.register_blueprint(trips_bp)
+app.register_blueprint(driver_bp) # /api/driver
+app.register_blueprint(vehicle_bp) # /api/vehicle
+app.register_blueprint(trips_bp) # /api/trips
 
 if __name__ == "__main__":
     app.run(port=6050, debug=True)
