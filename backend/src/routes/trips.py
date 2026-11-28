@@ -16,6 +16,29 @@ def _fail(message: str, code: int, **extra):
     return jsonify({"status": "failed", "message": message, **extra}), code
 
 
+@trips_bp.route("/", methods=["GET"])
+def get_trips():
+    """Return recent saved assignments for the frontend trip directory."""
+    limit = max(1, min(request.args.get("limit", 100, type=int), 200))
+    trips = Trip.objects.order_by("-created_at").limit(limit)
+    return jsonify({
+        "trips": [
+            {
+                "trip_id": str(trip.trip_id),
+                "vehicle_id": trip.vehicle_id,
+                "driver_id": trip.driver_id,
+                "status": trip.status,
+                "weight": trip.weight,
+                "pickup": {"lat": trip.pickup.lat, "lon": trip.pickup.lon},
+                "drop": {"lat": trip.drop.lat, "lon": trip.drop.lon},
+                "route_total_km": trip.route_total_km,
+                "created_at": trip.created_at.isoformat() if trip.created_at else None,
+            }
+            for trip in trips
+        ]
+    }), 200
+
+
 @trips_bp.route("/engine", methods=["GET"])
 def engine_health():
     """Quick check that the C++ extension can be imported."""
