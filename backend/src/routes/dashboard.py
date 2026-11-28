@@ -1,10 +1,22 @@
+
 import datetime as dt
 from flask import Blueprint, jsonify, request
 
 from ..models.trip import Trip
 from ..models.vehicle import Vehicle
+from ..models.driver import Driver
 
-dashboard_bp = Blueprint("dashboard", __name__, url_prefix="/api/dashboard")
+dashboard_bp = Blueprint(
+    "dashboard",
+    __name__,
+    url_prefix="/api/dashboard"
+)
+
+
+def _utc(value):
+    if value.tzinfo is None:
+        return value.replace(tzinfo=dt.timezone.utc)
+    return value.astimezone(dt.timezone.utc)
 
 
 def _daily_utilisation(trips, start, end, total_vehicles):
@@ -14,8 +26,8 @@ def _daily_utilisation(trips, start, end, total_vehicles):
     vehicle_intervals = {}
 
     for trip in trips:
-        trip_start = trip.started_at
-        trip_end = trip.completed_at or dt.datetime.now(dt.timezone.utc)
+        trip_start = _utc(trip.started_at)
+        trip_end = _utc(trip.completed_at) if trip.completed_at else end
 
         overlap_start = max(trip_start, start)
         overlap_end = min(trip_end, end)
@@ -41,26 +53,22 @@ def _daily_utilisation(trips, start, end, total_vehicles):
                 merged.append((interval_start, interval_end))
 
         for interval_start, interval_end in merged:
-            busy_hours += (interval_end - interval_start).total_seconds() / 3600
+            busy_hours += (
+                interval_end - interval_start
+            ).total_seconds() / 3600
 
-    available_hours = total_vehicles * (end - start).total_seconds() / 3600
+    available_hours = (
+        total_vehicles *
+        (end - start).total_seconds() / 3600
+    )
 
     return round((busy_hours / available_hours) * 100, 2)
 
 
-@dashboard_bp.get("/fleet-performance")
-def fleet_performance():
-    metric = request.args.get("metric", "utilisation")
-    period = request.args.get("period", 7, type=int)
-
-    if metric not in ("utilisation", "trips"):
-        return jsonify({"status": "failed", "message": "Invalid metric"}), 400
-
-    if period not in (7, 30):
-        return jsonify({"status": "failed", "message": "Period must be 7 or 30"}), 400
-
-    now = dt.datetime.now(dt.timezone.utc)
-    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+def _calculate_performance(metric, period, now):
+    today = now.replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
 
     current_start = today - dt.timedelta(days=period - 1)
     previous_start = current_start - dt.timedelta(days=period)
@@ -80,14 +88,21 @@ def fleet_performance():
             day_start = start + dt.timedelta(days=i)
             day_end = min(day_start + dt.timedelta(days=1), now)
 
-            if metric == "utilisation":
+            if day_end <= day_start:
+                value = 0
+
+            elif metric == "utilisation":
                 value = _daily_utilisation(
-                    trips, day_start, day_end, total_vehicles
+                    trips,
+                    day_start,
+                    day_end,
+                    total_vehicles
                 )
+
             else:
                 value = sum(
                     1 for trip in trips
-                    if day_start <= trip.started_at < day_end
+                    if day_start <= _utc(trip.started_at) < day_end
                 )
 
             values.append({
@@ -104,17 +119,89 @@ def fleet_performance():
     previous_average = sum(x["value"] for x in previous_data) / period
 
     change = (
-        round(((average - previous_average) / previous_average) * 100, 2)
+        round(
+            ((average - previous_average) / previous_average) * 100,
+            2
+        )
         if previous_average else None
     )
 
-    response = {
+    return {
         "metric": metric,
         "period": period,
         "average": round(average, 2),
+        "previous_average": round(previous_average, 2),
         "change_percent": change,
         "data": current_data
     }
+
+
+@dashboard_bp.get("/summary")
+def dashboard_summary():
+    total_vehicles = Vehicle.objects.count()
+    available_vehicles = Vehicle.objects(status="AVAILABLE").count()
+
+    total_drivers = Driver.objects.count()
+
+    drivers_on_duty = Driver.objects(
+        status__in=["AVAILABLE", "ON_TRIP"]
+    ).count()
+
+    drivers_on_leave = Driver.objects(status="ON_LEAVE").count()
+
+    ongoing_trips = Trip.objects(status="ONGOING").count()
+    scheduled_trips = Trip.objects(status="DRAFT").count()
+
+    now = dt.datetime.now(dt.timezone.utc)
+
+    utilisation = _calculate_performance(
+        "utilisation", 7, now
+    )
+
+    return jsonify({
+        "fleet": {
+            "total": total_vehicles,
+            "available": available_vehicles,
+            "change_vs_last_month": None
+        },
+        "drivers": {
+            "on_duty": drivers_on_duty,
+            "total": total_drivers,
+            "on_leave": drivers_on_leave,
+            "change_vs_last_month": None
+        },
+        "trips": {
+            "active": ongoing_trips + scheduled_trips,
+            "in_progress": ongoing_trips,
+            "scheduled": scheduled_trips
+        },
+        "utilisation": {
+            "last_7_days": utilisation["average"],
+            "change_percent": utilisation["change_percent"]
+        }
+    }), 200
+
+
+@dashboard_bp.get("/fleet-performance")
+def fleet_performance():
+    metric = request.args.get("metric", "utilisation")
+    period = request.args.get("period", 7, type=int)
+
+    if metric not in ("utilisation", "trips"):
+        return jsonify({
+            "status": "failed",
+            "message": "Invalid metric"
+        }), 400
+
+    if period not in (7, 30):
+        return jsonify({
+            "status": "failed",
+            "message": "Period must be 7 or 30"
+        }), 400
+
+    now = dt.datetime.now(dt.timezone.utc)
+
+    response = _calculate_performance(metric, period, now)
 
     if metric == "utilisation":
         response["healthy_range"] = {
