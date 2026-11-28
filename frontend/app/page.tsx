@@ -79,14 +79,14 @@ export default function Home() {
   const [sort, setSort] = useState(true);
   const canManageVehicles = role === "OWNER";
   useEffect(() => {
-    const saved = window.localStorage.getItem("wayfinder-theme");
-    setDark(saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches);
+    const saved = window.localStorage.getItem("wayfinder-theme-v2");
+    setDark(saved ? saved === "dark" : true);
     setThemeReady(true);
   }, []);
   useEffect(() => {
     if (!themeReady) return;
     document.documentElement.classList.toggle("dark", dark);
-    window.localStorage.setItem("wayfinder-theme", dark ? "dark" : "light");
+    window.localStorage.setItem("wayfinder-theme-v2", dark ? "dark" : "light");
   }, [dark, themeReady]);
   const filteredVehicles = useMemo(() => vehicles.filter(v => `${v.id} ${v.name} ${v.model} ${v.plate}`.toLowerCase().includes(query.toLowerCase()) && (filter === "All statuses" || v.status === filter)).sort((a, b) => sort ? a.name.localeCompare(b.name) : b.name.localeCompare(a.name)), [vehicles, query, filter, sort]);
   const filteredDrivers = useMemo(() => drivers.filter(d => `${d.id} ${d.name} ${d.licence}`.toLowerCase().includes(query.toLowerCase()) && (filter === "All statuses" || d.status === filter)), [drivers, query, filter]);
