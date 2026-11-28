@@ -43,11 +43,19 @@ def add_vehicle():
 @vehicle_bp.get("/")
 def get_vehicles():
     prefix = request.args.get("prefix", "")
+    status = request.args.get("status")
     limit = request.args.get("limit", 20, type=int)
+
     limit = max(1, min(limit, 100))
-    vehicles = Vehicle.objects(
-        vehicle_model__istartswith=prefix
-    ).limit(limit)
+
+    filters = {
+        "vehicle_model__istartswith": prefix
+    }
+
+    if status:
+        filters["status"] = status.upper()
+
+    vehicles = Vehicle.objects(**filters).limit(limit)
 
     return {
         "vehicles": {
