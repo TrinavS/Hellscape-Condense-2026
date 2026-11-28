@@ -2,6 +2,7 @@ from flask import Blueprint, request
 from ..models.user import User
 from flask_bcrypt import Bcrypt
 from flask_jwt_extended import create_access_token
+from ..utils.permissions import role_required
 import re
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
@@ -80,3 +81,32 @@ def login():
         }, 200
 
     return {"message": "Invalid username or password"}, 401
+
+@auth_bp.post("/create-staff")
+@role_required("ADMIN")
+def create_staff():
+    data = request.get_json()
+
+    username = data.get("username")
+    email = data.get("email")
+    password = data.get("password")
+    role = data.get("role")
+
+    if role not in ("FLEET_MANAGER", "DISPATCHER"):
+        return {"message": "Invalid staff role"}, 400
+
+    if User.objects(username=username).first():
+        return {"message": "Username already exists"}, 409
+
+    if User.objects(email=email).first():
+        return {"message": "Email already exists"}, 409
+
+    user = User(
+        username=username,
+        email=email,
+        password_hash=bcrypt.generate_password_hash(password).decode("utf-8"),
+        role=role
+    )
+    user.save()
+
+    return {"message": "Staff account created", "user": user.to_dict()}, 201
