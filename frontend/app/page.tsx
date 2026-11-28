@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import CostingPanel from "./costing/CostingPanel";
 
-type Section = "Overview" | "Live map" | "Vehicles" | "Drivers" | "Trips" | "RBAC";
+type Section = "Overview" | "Live map" | "Vehicles" | "Drivers" | "Trips" | "Costing" | "RBAC";
 type InsightKind = "utilisation" | "fatigue" | "fuel" | "alerts";
 type Vehicle = { id: string; name: string; model: string; plate: string; status: "Available" | "On trip" | "Maintenance"; fuel: "Diesel" | "Petrol" | "CNG" | "EV"; level: number; capacity: string; driver: string; route: string };
 type Driver = { id: string; name: string; initials: string; contact: string; licence: string; experience: number; status: "Available" | "On trip" | "On leave" | "Suspended"; fatigue: "Low" | "Medium" | "High" };
@@ -32,7 +33,7 @@ const initialTrips: Trip[] = [
   { id: "TR-0816", vehicle: "City Hopper", route: "Bengaluru city loop", driver: "Rohan Das", status: "Completed", eta: "Yesterday, 5:20 PM", distance: "62 km", fuel: "74%" },
 ];
 const nav: { label: Section; icon: string; group?: string }[] = [
-  { label: "Overview", icon: "grid", group: "WORKSPACE" }, { label: "Live map", icon: "map" }, { label: "Vehicles", icon: "truck" }, { label: "Drivers", icon: "users" }, { label: "Trips", icon: "route" }, { label: "RBAC", icon: "shield", group: "MANAGEMENT" },
+  { label: "Overview", icon: "grid", group: "WORKSPACE" }, { label: "Live map", icon: "map" }, { label: "Vehicles", icon: "truck" }, { label: "Drivers", icon: "users" }, { label: "Trips", icon: "route" }, { label: "Costing", icon: "calculator" }, { label: "RBAC", icon: "shield", group: "MANAGEMENT" },
 ];
 
 function Icon({ name, size = 18 }: { name: string; size?: number }) {
@@ -57,6 +58,7 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
     fuel: <><path d="M3 22V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v17M3 12h12M7 7h4m8-1 2 2v9a2 2 0 0 1-4 0v-5h2"/></>,
     close: <><path d="m18 6-12 12M6 6l12 12"/></>,
     filter: <><path d="M4 7h16M7 12h10m-7 5h4"/></>,
+    calculator: <><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8v4H8zM8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01"/></>,
   };
   return <svg {...common}>{paths[name] ?? paths.grid}</svg>;
 }
@@ -120,7 +122,7 @@ export default function Home() {
     <section className="main-area">
       <header className="topbar"><div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>{section}</strong></div><div className="top-actions"><span className="connection"><i/>All systems operational</span><button className="icon-button theme-toggle" aria-label="Toggle color theme" onClick={() => setDark(!dark)}><Icon name={dark ? "sun" : "moon"}/></button><button className="icon-button notification-button" aria-label="Notifications" onClick={() => notify("You’re all caught up")}><Icon name="bell"/><i/></button><span className="top-divider"/><button className="top-user" onClick={() => notify("Signed in as Sam Chen")}><Avatar initials="SC" tint="teal"/><Icon name="down" size={14}/></button></div></header>
       <div className="content">
-        <div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-line"/>SATURDAY, NOVEMBER 28, 2026</div><h1>{section === "Overview" ? "Good morning, Sam" : section}</h1><p>{section === "Overview" ? "Here’s what’s happening across your fleet today." : section === "Live map" ? "A live view of every vehicle moving across your network." : section === "RBAC" ? "Manage workspace access and role permissions." : `Manage your ${section.toLowerCase()} across the Northstar network.`}</p></div><div className="heading-actions"><div className="date-chip"><Icon name="clock" size={15}/>Last updated <strong>just now</strong></div>{(section === "Vehicles" || section === "Drivers" || section === "Trips") && (canManageVehicles || (section === "Drivers" && role === "HR") || (section === "Trips" && role === "TRIP_MANAGER")) && <button className="button-primary" onClick={() => setModal(section)}><Icon name="plus" size={17}/>Add {section === "Vehicles" ? "vehicle" : section === "Drivers" ? "driver" : "trip"}</button>}</div></div>
+        <div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-line"/>SATURDAY, NOVEMBER 28, 2026</div><h1>{section === "Overview" ? "Good morning, Sam" : section}</h1><p>{section === "Overview" ? "Here’s what’s happening across your fleet today." : section === "Live map" ? "A live view of every vehicle moving across your network." : section === "RBAC" ? "Manage workspace access and role permissions." : section === "Costing" ? "Review fuel spend, tune vehicle assumptions and estimate trip costs." : `Manage your ${section.toLowerCase()} across the Northstar network.`}</p></div><div className="heading-actions"><div className="date-chip"><Icon name="clock" size={15}/>Last updated <strong>just now</strong></div>{(section === "Vehicles" || section === "Drivers" || section === "Trips") && (canManageVehicles || (section === "Drivers" && role === "HR") || (section === "Trips" && role === "TRIP_MANAGER")) && <button className="button-primary" onClick={() => setModal(section)}><Icon name="plus" size={17}/>Add {section === "Vehicles" ? "vehicle" : section === "Drivers" ? "driver" : "trip"}</button>}</div></div>
 
         {section === "Overview" && <>
           <div className="stats-grid">
@@ -145,6 +147,7 @@ export default function Home() {
         {section === "Vehicles" && <FleetTable vehicles={filteredVehicles} onView={() => setModal("Vehicles")} onRemove={removeVehicle} canManage={canManageVehicles} standalone query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} sort={() => setSort(!sort)} sortAsc={sort}/>}
         {section === "Drivers" && <DataPanel title="Driver directory" subtitle={`${filteredDrivers.length} drivers in your fleet`} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} filters={["All statuses","Available","On trip","On leave","Suspended"]}><table><thead><tr><th>DRIVER</th><th>CONTACT</th><th>LICENCE</th><th>EXPERIENCE</th><th>FATIGUE</th><th>STATUS</th><th/></tr></thead><tbody>{filteredDrivers.map(d=><tr key={d.id}><td><div className="person-cell"><Avatar initials={d.initials}/><span><strong>{d.name}</strong><small>{d.id}</small></span></div></td><td>{d.contact}</td><td>{d.licence}</td><td>{d.experience} years</td><td><Badge tone={StatusTone(d.fatigue)}>{d.fatigue}</Badge></td><td><Badge tone={StatusTone(d.status)}>{d.status}</Badge></td><td><button className="more-button" onClick={()=>notify(`${d.name} · ${d.contact}`)}><Icon name="more"/></button></td></tr>)}</tbody></table></DataPanel>}
         {section === "Trips" && <TripsPanel trips={filteredTrips} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter}/>}
+        {section === "Costing" && <CostingPanel vehicles={vehicles} trips={trips} dark={dark}/>}
         {section === "RBAC" && <RBACPanel role={role} setRole={setRole} notify={notify}/>}
       </div>
       <footer className="page-footer"><span>© 2026 Northstar Logistics</span><span><i/>Data shown is sample fleet information</span><a href="#help" onClick={e=>{e.preventDefault();notify("Help center is coming soon")}}>Help & feedback <Icon name="arrow" size={12}/></a></footer>

@@ -1,0 +1,387 @@
+"use client";
+
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import styles from "./costing.module.css";
+
+type FuelType = "EV" | "Petrol" | "Diesel" | "CNG";
+type FuelSettings = { unitPrice: number; efficiency: number };
+type FuelSettingsMap = Record<FuelType, FuelSettings>;
+type FleetVehicle = { id: string; name: string; model: string; plate: string; fuel: FuelType; status: string };
+type FleetTrip = { id: string; vehicle: string; route: string; status: string; distance: string };
+type FillUp = {
+  id: string;
+  date: string;
+  vehicleId: string;
+  vehicleName: string;
+  fuel: FuelType;
+  distanceKm: number;
+  quantity: number;
+  amount: number;
+  unitPrice: number;
+  efficiency: number;
+};
+type FillUpForm = { vehicleId: string; distanceKm: string; quantity: string; amount: string };
+
+const FUEL_TYPES: FuelType[] = ["EV", "Petrol", "Diesel", "CNG"];
+const FUEL_META: Record<FuelType, { name: string; unit: string; measure: string; color: string }> = {
+  EV: { name: "Electric", unit: "kWh", measure: "km / kWh", color: "blue" },
+  Petrol: { name: "Petrol", unit: "L", measure: "km / L", color: "petrol" },
+  Diesel: { name: "Diesel", unit: "L", measure: "km / L", color: "diesel" },
+  CNG: { name: "CNG", unit: "kg", measure: "km / kg", color: "cng" },
+};
+const DEFAULT_SETTINGS: FuelSettingsMap = {
+  EV: { unitPrice: 9, efficiency: 0.9 },
+  Petrol: { unitPrice: 103, efficiency: 12 },
+  Diesel: { unitPrice: 92, efficiency: 4.2 },
+  CNG: { unitPrice: 88, efficiency: 14 },
+};
+const SETTINGS_KEY = "wayfinder-costing-settings-v1";
+const FILLUPS_KEY = "wayfinder-costing-fillups-v1";
+
+function numberValue(value: string) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+function distanceValue(value: string) {
+  const parsed = Number.parseFloat(value.replace(/,/g, ""));
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+function formatMoney(value: number, decimals = 0) {
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: decimals,
+    minimumFractionDigits: decimals,
+  }).format(Number.isFinite(value) ? value : 0);
+}
+
+function formatQuantity(value: number, unit: string) {
+  return `${new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 }).format(value)} ${unit}`;
+}
+
+function loadSettings(): FuelSettingsMap {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(SETTINGS_KEY) ?? "null") as Partial<FuelSettingsMap> | null;
+    if (!saved) return DEFAULT_SETTINGS;
+    return Object.fromEntries(FUEL_TYPES.map((fuel) => {
+      const value = saved[fuel];
+      return [fuel, {
+        unitPrice: value && Number.isFinite(value.unitPrice) && value.unitPrice > 0 ? value.unitPrice : DEFAULT_SETTINGS[fuel].unitPrice,
+        efficiency: value && Number.isFinite(value.efficiency) && value.efficiency > 0 ? value.efficiency : DEFAULT_SETTINGS[fuel].efficiency,
+      }];
+    })) as FuelSettingsMap;
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+function loadFillUps(): FillUp[] {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(FILLUPS_KEY) ?? "[]") as unknown;
+    return Array.isArray(saved) ? saved as FillUp[] : [];
+  } catch {
+    return [];
+  }
+}
+
+export default function CostingPanel({ vehicles, trips, dark }: { vehicles: FleetVehicle[]; trips: FleetTrip[]; dark: boolean }) {
+  const [settings, setSettings] = useState<FuelSettingsMap>(DEFAULT_SETTINGS);
+  const [fillUps, setFillUps] = useState<FillUp[]>([]);
+  const [storageReady, setStorageReady] = useState(false);
+  const [selectedFuel, setSelectedFuel] = useState<FuelType>("Diesel");
+  const [distanceInput, setDistanceInput] = useState("350");
+  const [fillUpForm, setFillUpForm] = useState<FillUpForm>({
+    vehicleId: vehicles[0]?.id ?? "",
+    distanceKm: "",
+    quantity: "",
+    amount: "",
+  });
+  const [applyFillUp, setApplyFillUp] = useState(true);
+
+  useEffect(() => {
+    setSettings(loadSettings());
+    setFillUps(loadFillUps());
+    setStorageReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!storageReady) return;
+    window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  }, [settings, storageReady]);
+
+  useEffect(() => {
+    if (!storageReady) return;
+    window.localStorage.setItem(FILLUPS_KEY, JSON.stringify(fillUps));
+  }, [fillUps, storageReady]);
+
+  const tripEstimates = useMemo(() => trips.flatMap((trip) => {
+    const vehicle = vehicles.find((item) => item.name === trip.vehicle);
+    const distanceKm = distanceValue(trip.distance);
+    if (!vehicle || !distanceKm) return [];
+    const assumption = settings[vehicle.fuel];
+    const quantity = distanceKm / assumption.efficiency;
+    return [{
+      id: trip.id,
+      vehicle: vehicle.name,
+      vehicleId: vehicle.id,
+      route: trip.route,
+      status: trip.status,
+      fuel: vehicle.fuel,
+      distanceKm,
+      quantity,
+      spend: quantity * assumption.unitPrice,
+      costPerKm: assumption.unitPrice / assumption.efficiency,
+    }];
+  }), [trips, vehicles, settings]);
+
+  const totals = useMemo(() => tripEstimates.reduce((sum, trip) => ({
+    spend: sum.spend + trip.spend,
+    distanceKm: sum.distanceKm + trip.distanceKm,
+  }), { spend: 0, distanceKm: 0 }), [tripEstimates]);
+
+  const fuelSummary = useMemo(() => FUEL_TYPES.map((fuel) => {
+    const rows = tripEstimates.filter((trip) => trip.fuel === fuel);
+    const distanceKm = rows.reduce((sum, row) => sum + row.distanceKm, 0);
+    const quantity = rows.reduce((sum, row) => sum + row.quantity, 0);
+    const spend = rows.reduce((sum, row) => sum + row.spend, 0);
+    return { fuel, distanceKm, quantity, spend, vehicles: new Set(rows.map((row) => row.vehicleId)).size };
+  }), [tripEstimates]);
+
+  const highestFuelSpend = [...fuelSummary].sort((a, b) => b.spend - a.spend)[0];
+  const peakSpend = Math.max(...fuelSummary.map((item) => item.spend), 1);
+  const activeSettings = settings[selectedFuel];
+  const calculatorDistance = numberValue(distanceInput);
+  const calculatorQuantity = activeSettings.efficiency > 0 ? calculatorDistance / activeSettings.efficiency : 0;
+  const calculatorSpend = calculatorQuantity * activeSettings.unitPrice;
+  const calculatorCostPerKm = activeSettings.efficiency > 0 ? activeSettings.unitPrice / activeSettings.efficiency : 0;
+
+  const selectedVehicle = vehicles.find((vehicle) => vehicle.id === fillUpForm.vehicleId) ?? vehicles[0];
+  const fillUpFuel = selectedVehicle?.fuel ?? selectedFuel;
+  const fillDistance = numberValue(fillUpForm.distanceKm);
+  const fillQuantity = numberValue(fillUpForm.quantity);
+  const fillAmount = numberValue(fillUpForm.amount);
+  const measuredMileage = fillQuantity > 0 ? fillDistance / fillQuantity : 0;
+  const measuredUnitPrice = fillQuantity > 0 ? fillAmount / fillQuantity : 0;
+  const measuredCostPerKm = fillDistance > 0 ? fillAmount / fillDistance : 0;
+
+  function updateSetting(field: keyof FuelSettings, value: string) {
+    const nextValue = numberValue(value);
+    setSettings((previous) => ({
+      ...previous,
+      [selectedFuel]: { ...previous[selectedFuel], [field]: nextValue },
+    }));
+  }
+
+  function saveFillUp(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedVehicle || !fillDistance || !fillQuantity || !fillAmount) return;
+    const unitPrice = measuredUnitPrice;
+    const efficiency = measuredMileage;
+    const entry: FillUp = {
+      id: globalThis.crypto?.randomUUID?.() ?? `${Date.now()}`,
+      date: new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }),
+      vehicleId: selectedVehicle.id,
+      vehicleName: selectedVehicle.name,
+      fuel: selectedVehicle.fuel,
+      distanceKm: fillDistance,
+      quantity: fillQuantity,
+      amount: fillAmount,
+      unitPrice,
+      efficiency,
+    };
+    setFillUps((previous) => [entry, ...previous].slice(0, 100));
+    if (applyFillUp) {
+      setSettings((previous) => ({
+        ...previous,
+        [selectedVehicle.fuel]: { unitPrice, efficiency },
+      }));
+    }
+    setFillUpForm((previous) => ({ ...previous, distanceKm: "", quantity: "", amount: "" }));
+  }
+
+  function updateFillField(field: keyof FillUpForm, value: string) {
+    setFillUpForm((previous) => ({ ...previous, [field]: value }));
+  }
+
+  return (
+    <div className={`${styles.page} ${dark ? styles.dark : ""}`}>
+      <div className={styles.notice}>
+        <span className={styles.noticeIcon}>i</span>
+        <span>Spend estimates use listed trip distances and your editable fuel assumptions. Enter real fill-ups below to calculate measured mileage and cost per km.</span>
+        <span className={styles.savedLabel}>{storageReady ? "Saved in this browser" : "Loading saved costs"}</span>
+      </div>
+
+      <section className={styles.metrics} aria-label="Fuel cost summary">
+        <article className={styles.metricCard}>
+          <div className={styles.metricLabel}>Estimated trip fuel spend</div>
+          <div className={styles.metricValue}>{formatMoney(totals.spend)}</div>
+          <div className={styles.metricFoot}>{tripEstimates.length} trips priced from current assumptions</div>
+          <span className={`${styles.metricIcon} ${styles.iconBlue}`}>₹</span>
+        </article>
+        <article className={styles.metricCard}>
+          <div className={styles.metricLabel}>Average fuel cost / km</div>
+          <div className={styles.metricValue}>{formatMoney(totals.distanceKm ? totals.spend / totals.distanceKm : 0, 2)}</div>
+          <div className={styles.metricFoot}>Weighted across the listed trip distance</div>
+          <span className={`${styles.metricIcon} ${styles.iconPale}`}>↗</span>
+        </article>
+        <article className={styles.metricCard}>
+          <div className={styles.metricLabel}>Distance priced</div>
+          <div className={styles.metricValue}>{new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(totals.distanceKm)} <small>km</small></div>
+          <div className={styles.metricFoot}>Trips with a recorded distance</div>
+          <span className={`${styles.metricIcon} ${styles.iconPale}`}>↔</span>
+        </article>
+        <article className={styles.metricCard}>
+          <div className={styles.metricLabel}>Highest fuel spend</div>
+          <div className={styles.metricValue}>{highestFuelSpend?.spend ? FUEL_META[highestFuelSpend.fuel].name : "—"}</div>
+          <div className={styles.metricFoot}>{highestFuelSpend?.spend ? formatMoney(highestFuelSpend.spend) : "No trips to estimate"}</div>
+          <span className={`${styles.metricIcon} ${styles.iconPale}`}><FuelGlyph/></span>
+        </article>
+      </section>
+
+      <div className={styles.analysisGrid}>
+        <section className={styles.panel}>
+          <div className={styles.panelHeading}>
+            <div><span className={styles.eyebrow}>FLEET EXPENSES</span><h2>Fuel cost by powertrain</h2><p>Estimated from trip kilometres × unit rate ÷ efficiency.</p></div>
+            <span className={styles.sampleTag}>Editable estimates</span>
+          </div>
+          <div className={styles.fuelBreakdown}>
+            {fuelSummary.map(({ fuel, distanceKm, quantity, spend, vehicles: vehicleCount }) => (
+              <div className={styles.fuelRow} key={fuel}>
+                <div className={styles.fuelRowHeading}>
+                  <span className={`${styles.fuelGlyph} ${styles[FUEL_META[fuel].color]}`}><FuelGlyph electric={fuel === "EV"}/></span>
+                  <span className={styles.fuelName}><strong>{FUEL_META[fuel].name}</strong><small>{vehicleCount} {vehicleCount === 1 ? "vehicle" : "vehicles"} · {formatQuantity(quantity, FUEL_META[fuel].unit)}</small></span>
+                  <span className={styles.fuelAmount}>{formatMoney(spend)}</span>
+                </div>
+                <div className={styles.barTrack}><span className={styles[FUEL_META[fuel].color]} style={{ width: `${Math.max(spend ? 4 : 0, spend / peakSpend * 100)}%` }}/></div>
+                <div className={styles.fuelRowFoot}><span>{new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(distanceKm)} km priced</span><span>{formatMoney(settings[fuel].unitPrice / settings[fuel].efficiency, 2)} / km</span></div>
+              </div>
+            ))}
+          </div>
+          <div className={styles.panelFootnote}>Rates and mileage below are planning assumptions until replaced with your actual supplier rates or fill-up records.</div>
+        </section>
+
+        <section className={`${styles.panel} ${styles.calculatorPanel}`}>
+          <div className={styles.panelHeading}>
+            <div><span className={styles.eyebrow}>TRIP PLANNER</span><h2>Fuel cost calculator</h2><p>Switch fuel type and instantly recalculate the trip.</p></div>
+            <span className={styles.calculatorBadge}><FuelGlyph electric={selectedFuel === "EV"}/></span>
+          </div>
+          <div className={styles.fuelSwitcher} role="group" aria-label="Select fuel type">
+            {FUEL_TYPES.map((fuel) => <button key={fuel} type="button" className={selectedFuel === fuel ? styles.selectedFuel : ""} onClick={() => setSelectedFuel(fuel)}>{FUEL_META[fuel].name}</button>)}
+          </div>
+          <label className={styles.fieldLabel}>Trip distance <span>km</span>
+            <input type="number" min="0" step="1" value={distanceInput} onChange={(event) => setDistanceInput(event.target.value)} aria-label="Trip distance in kilometres"/>
+          </label>
+          <div className={styles.assumptionFields}>
+            <label className={styles.fieldLabel}>Price per {FUEL_META[selectedFuel].unit}
+              <div className={styles.inputWithPrefix}><span>₹</span><input type="number" min="0" step="0.01" value={activeSettings.unitPrice || ""} onChange={(event) => updateSetting("unitPrice", event.target.value)} aria-label={`Price per ${FUEL_META[selectedFuel].unit}`}/></div>
+            </label>
+            <label className={styles.fieldLabel}>Efficiency <span>{FUEL_META[selectedFuel].measure}</span>
+              <input type="number" min="0" step="0.01" value={activeSettings.efficiency || ""} onChange={(event) => updateSetting("efficiency", event.target.value)} aria-label={`Efficiency in ${FUEL_META[selectedFuel].measure}`}/>
+            </label>
+          </div>
+          <div className={styles.calculationResult}>
+            <div><span>Required {FUEL_META[selectedFuel].unit}</span><strong>{calculatorDistance && activeSettings.efficiency ? formatQuantity(calculatorQuantity, FUEL_META[selectedFuel].unit) : "—"}</strong></div>
+            <div><span>Fuel cost</span><strong>{calculatorDistance && activeSettings.unitPrice && activeSettings.efficiency ? formatMoney(calculatorSpend) : "—"}</strong></div>
+            <div><span>Cost per km</span><strong>{activeSettings.unitPrice && activeSettings.efficiency ? `${formatMoney(calculatorCostPerKm, 2)} / km` : "—"}</strong></div>
+          </div>
+          <div className={styles.calculatorNote}>Changing price or efficiency updates fleet estimates and this calculator immediately.</div>
+        </section>
+      </div>
+
+      <div className={styles.operationsGrid}>
+        <section className={styles.panel}>
+          <div className={styles.panelHeading}>
+            <div><span className={styles.eyebrow}>ACTUAL DATA</span><h2>Log a refuel or charge</h2><p>Enter odometer distance, energy added and amount paid to calculate real mileage.</p></div>
+          </div>
+          <form className={styles.fillUpForm} onSubmit={saveFillUp}>
+            <label className={`${styles.fieldLabel} ${styles.vehicleField}`}>Vehicle
+              <select value={selectedVehicle?.id ?? ""} onChange={(event) => updateFillField("vehicleId", event.target.value)} disabled={!vehicles.length}>
+                {vehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.name} · {FUEL_META[vehicle.fuel].name}</option>)}
+                {!vehicles.length && <option value="">No vehicles available</option>}
+              </select>
+            </label>
+            <label className={styles.fieldLabel}>Distance since last fill <span>km</span>
+              <input type="number" min="0.1" step="0.1" required value={fillUpForm.distanceKm} onChange={(event) => updateFillField("distanceKm", event.target.value)} placeholder="e.g. 420"/>
+            </label>
+            <label className={styles.fieldLabel}>Energy added <span>{FUEL_META[fillUpFuel].unit}</span>
+              <input type="number" min="0.01" step="0.01" required value={fillUpForm.quantity} onChange={(event) => updateFillField("quantity", event.target.value)} placeholder={fillUpFuel === "EV" ? "e.g. 180" : "e.g. 42"}/>
+            </label>
+            <label className={styles.fieldLabel}>Amount paid <span>₹</span>
+              <input type="number" min="0.01" step="0.01" required value={fillUpForm.amount} onChange={(event) => updateFillField("amount", event.target.value)} placeholder="e.g. 3,864"/>
+            </label>
+            <div className={styles.measuredResults}>
+              <div><span>Measured mileage</span><strong>{measuredMileage ? `${measuredMileage.toFixed(2)} ${FUEL_META[fillUpFuel].measure}` : "—"}</strong></div>
+              <div><span>Actual unit rate</span><strong>{measuredUnitPrice ? `${formatMoney(measuredUnitPrice, 2)} / ${FUEL_META[fillUpFuel].unit}` : "—"}</strong></div>
+              <div><span>Actual cost / km</span><strong>{measuredCostPerKm ? `${formatMoney(measuredCostPerKm, 2)} / km` : "—"}</strong></div>
+            </div>
+            <label className={styles.updateCheckbox}><input type="checkbox" checked={applyFillUp} onChange={(event) => setApplyFillUp(event.target.checked)}/><span>Use this measured price and mileage in {FUEL_META[fillUpFuel].name} estimates</span></label>
+            <button className={styles.primaryButton} type="submit" disabled={!selectedVehicle || !fillDistance || !fillQuantity || !fillAmount}>Save fill-up <span>→</span></button>
+          </form>
+        </section>
+
+        <section className={`${styles.panel} ${styles.costModelPanel}`}>
+          <div className={styles.panelHeading}>
+            <div><span className={styles.eyebrow}>COST MODEL</span><h2>How the estimate works</h2><p>Each fuel type uses its own unit and mileage assumption.</p></div>
+          </div>
+          <div className={styles.formulaBox}>
+            <span>Fuel required</span><strong>Trip km ÷ efficiency</strong><i>→</i>
+            <span>Fuel expense</span><strong>Fuel required × price per unit</strong><i>→</i>
+            <span>Cost per km</span><strong>Fuel expense ÷ trip km</strong>
+          </div>
+          <div className={styles.modelFoot}><span className={styles.infoDot}>i</span><p>EV is measured in kWh, CNG in kg, and petrol or diesel in litres. The units stay separate in the fleet summary.</p></div>
+        </section>
+      </div>
+
+      <section className={`${styles.panel} ${styles.tripTablePanel}`}>
+        <div className={styles.panelHeading}>
+          <div><span className={styles.eyebrow}>TRIP ESTIMATES</span><h2>Fuel cost by trip</h2><p>{tripEstimates.length ? "Calculated using each vehicle’s fuel type and current costing assumptions." : "Add trip distances and vehicles to see estimates here."}</p></div>
+          <span className={styles.sampleTag}>Sample trip data</span>
+        </div>
+        <div className={styles.tableWrap}>
+          <table className={styles.tripTable}>
+            <thead><tr><th>TRIP / VEHICLE</th><th>ROUTE</th><th>POWERTRAIN</th><th>DISTANCE</th><th>EST. ENERGY</th><th>COST / KM</th><th>EST. FUEL COST</th></tr></thead>
+            <tbody>{tripEstimates.map((trip) => <tr key={trip.id}>
+              <td><strong>{trip.id}</strong><small>{trip.vehicle}</small></td>
+              <td>{trip.route}</td>
+              <td><span className={`${styles.fuelTag} ${styles[FUEL_META[trip.fuel].color]}`}>{FUEL_META[trip.fuel].name}</span></td>
+              <td>{new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(trip.distanceKm)} km</td>
+              <td>{formatQuantity(trip.quantity, FUEL_META[trip.fuel].unit)}</td>
+              <td>{formatMoney(trip.costPerKm, 2)}</td>
+              <td className={styles.tableAmount}>{formatMoney(trip.spend)}</td>
+            </tr>)}</tbody>
+          </table>
+          {!tripEstimates.length && <div className={styles.emptyState}>No trips with recorded distances are available to estimate.</div>}
+        </div>
+      </section>
+
+      <section className={`${styles.panel} ${styles.fillUpHistory}`}>
+        <div className={styles.panelHeading}>
+          <div><span className={styles.eyebrow}>FUEL LOG</span><h2>Fill-up history</h2><p>Measured values from records entered in this browser.</p></div>
+          <span className={styles.sampleTag}>{fillUps.length} {fillUps.length === 1 ? "record" : "records"}</span>
+        </div>
+        {fillUps.length ? <div className={styles.tableWrap}>
+          <table className={styles.tripTable}>
+            <thead><tr><th>DATE / VEHICLE</th><th>POWERTRAIN</th><th>DISTANCE</th><th>ENERGY ADDED</th><th>MEASURED MILEAGE</th><th>ACTUAL UNIT RATE</th><th>AMOUNT PAID</th></tr></thead>
+            <tbody>{fillUps.map((entry) => <tr key={entry.id}>
+              <td><strong>{entry.date}</strong><small>{entry.vehicleName} · {entry.vehicleId}</small></td>
+              <td><span className={`${styles.fuelTag} ${styles[FUEL_META[entry.fuel].color]}`}>{FUEL_META[entry.fuel].name}</span></td>
+              <td>{new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 }).format(entry.distanceKm)} km</td>
+              <td>{formatQuantity(entry.quantity, FUEL_META[entry.fuel].unit)}</td>
+              <td>{entry.efficiency.toFixed(2)} {FUEL_META[entry.fuel].measure}</td>
+              <td>{formatMoney(entry.unitPrice, 2)} / {FUEL_META[entry.fuel].unit}</td>
+              <td className={styles.tableAmount}>{formatMoney(entry.amount)}</td>
+            </tr>)}</tbody>
+          </table>
+        </div> : <div className={styles.emptyState}>No actual fill-ups logged yet. Add a refuel or charge above to build your cost history.</div>}
+      </section>
+
+      <p className={styles.disclaimer}>Fuel prices and efficiency presets are editable examples, not live supplier prices. Replace them with your actual fleet rates. All estimates recalculate immediately and are saved locally in this browser.</p>
+    </div>
+  );
+}
+
+function FuelGlyph({ electric = false }: { electric?: boolean }) {
+  return electric ? <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M13 2 4.5 13h6L9.5 22 19 10h-6z"/></svg> : <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 22V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v17M4 12h12M8 7h4m8-1 2 2v9a2 2 0 0 1-4 0v-5h2"/></svg>;
+}
