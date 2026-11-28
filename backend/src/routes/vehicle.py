@@ -40,3 +40,12 @@ def add_vehicle():
             "message": str(e)
         }, 500
 
+@vehicle_bp.get("/")
+def get_vehicles():
+    vehicles = Vehicle.objects().limit(20)
+    return {
+        "vehicles": {
+            str(vehicle.vehicle_id) : vehicle.to_dict()
+        } for vehicle in vehicles
+    }, 200
+
