@@ -8,6 +8,6 @@ namespace algo
     class CostCalculator
     {
     public:
-        double calculateCost(const vehicle::Vehicle& vehicle, const delivery::Delivery& delivery);
+        double calculateDistance(const types::Position& from, const types::Position& to) const;
     };
 }

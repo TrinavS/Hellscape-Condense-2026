@@ -6,7 +6,7 @@ namespace types
         double latitude;
         double longitude;
 
-        double getLongitude(){ return longitude; }
-        double getLatitude(){ return latitude; }
+        double getLongitude() const { return longitude; }
+        double getLatitude() const { return latitude; }
     };
 } // namespace types

@@ -11,12 +11,7 @@
 
 namespace algo
 {
-    double CostCalculator::calculateCost(const vehicle::Vehicle& vehicle, const delivery::Delivery& delivery){
-        if (vehicle.getStatus() != types::Status::AVAILABLE) // not available
-            return std::numeric_limits<double>::infinity();
-        if (vehicle.getCapacity() < delivery.getWeight()) // no more weight
-            return std::numeric_limits<double>::infinity();
-
+    double CostCalculator::calculateDistance(const types::Position& from, const types::Position& to) const {
         constexpr double EARTH_RADIUS = 6371.0;
         constexpr double PI = 3.14159265358979323846;
 
@@ -25,11 +20,11 @@ namespace algo
             return degrees * PI / 180.0;
         };
 
-        double lat1 = toRadians(vehicle.getPosition().getLatitude());
-        double lon1 = toRadians(vehicle.getPosition().getLongitude());
+        double lat1 = toRadians(from.getLatitude());
+        double lon1 = toRadians(from.getLongitude());
 
-        double lat2 = toRadians(delivery.getPickup().getLatitude());
-        double lon2 = toRadians(delivery.getPickup().getLongitude());
+        double lat2 = toRadians(to.getLatitude());
+        double lon2 = toRadians(to.getLongitude());
 
         double dLat = lat2 - lat1;
         double dLon = lon2 - lon1;

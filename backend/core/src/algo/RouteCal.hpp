@@ -3,6 +3,8 @@
 #include <vector>
 #include "Assignment.hpp"
 
+#include "RouteStop.hpp"
+
 // this is not a ROUTE FINDER
 // sab padh lo not a route finder
 // not a route finder
@@ -33,10 +35,11 @@ namespace vehicle {
     class Vehicle;
 }
 
+// apan Nearest Neighbour Greedy vaala use kar rahe hai
 namespace algo {
     class RouteCal {
     public:
-        std::vector<int> optimize(
+        std::vector<RouteStop> optimize(
             const vehicle::Vehicle& vehicle,
             const std::vector<delivery::Delivery*>& deliveries
         ) const;
