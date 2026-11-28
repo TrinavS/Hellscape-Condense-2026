@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import styles from "./costing.module.css";
+
+const styles = Object.fromEntries([
+  "page", "dark", "notice", "noticeIcon", "infoDot", "savedLabel", "metrics", "metricCard", "panel", "metricLabel", "metricValue", "metricFoot", "metricIcon", "iconBlue", "iconPale", "analysisGrid", "operationsGrid", "panelHeading", "eyebrow", "sampleTag", "fuelBreakdown", "fuelRow", "fuelRowHeading", "fuelGlyph", "fuelName", "fuelAmount", "barTrack", "fuelRowFoot", "panelFootnote", "calculatorPanel", "fuelSwitcher", "selectedFuel", "fieldLabel", "calculatorBadge", "assumptionFields", "inputWithPrefix", "calculationResult", "calculatorNote", "fillUpForm", "vehicleField", "measuredResults", "updateCheckbox", "primaryButton", "costModelPanel", "formulaBox", "modelFoot", "tripTablePanel", "tableWrap", "tripTable", "tableAmount", "fuelTag", "emptyState", "fillUpHistory", "disclaimer", "blue", "petrol", "diesel", "cng",
+].map((name) => [name, `costing-${name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`])) as Record<string, string>;
 
 type FuelType = "EV" | "Petrol" | "Diesel" | "CNG";
 type FuelSettings = { unitPrice: number; efficiency: number };
