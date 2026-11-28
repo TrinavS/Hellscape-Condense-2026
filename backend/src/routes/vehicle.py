@@ -1,0 +1,42 @@
+from flask import Blueprint, request
+
+from ..models.vehicle import Vehicle
+
+vehicle_bp = Blueprint("vehicle", __name__, url_prefix="/api/vehicle")
+
+@vehicle_bp.post("/add")
+def add_vehicle():
+    data = request.get_json()
+    if not data: return {"status": "failed"}, 400
+    model = data.get("vehicle_model")
+    max_capacity = data.get("max_capacity")
+    status = data.get("status")
+    fuel_type = data.get("fuel_type")
+
+    if not model: return {"status": "No Model"}, 400
+    if not max_capacity: return {"status": "No max capacity"}, 400
+    if not status: return {"status": "No status"}, 400
+    if not fuel_type: return {"status": "No fuel type"}, 400
+
+    try:
+        dataset = Vehicle(
+            vehicle_model=model,
+            max_capacity=max_capacity,
+            status=status,
+            fuel_type=fuel_type
+        )
+
+        dataset.save()
+
+        return {
+            "status": "success",
+            "vehicle_id": str(dataset.vehicle_id),
+            "message": "Gaadi added"
+        }, 200
+
+    except Exception as e:
+        return{
+            "status": "failed",
+            "message": str(e)
+        }, 500
+
