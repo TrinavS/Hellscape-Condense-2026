@@ -7,6 +7,7 @@ from mongoengine import (
     IntField,
     StringField,
     UUIDField,
+    PointField
 )
 
 FUEL_TYPES = ("DIESEL", "PETROL", "EV", "CNG")
@@ -28,9 +29,13 @@ class Vehicle(Document):
     max_capacity = IntField(required=True, min_value=0)
     status = StringField(required=True, choices=STATUSES)
     fuel_type = StringField(required=True, choices=FUEL_TYPES)
+    location = PointField()
+    current_load = IntField(default=0, min_value=0)
+    free_capacity = IntField()
 
     def save(self, *args, **kwargs):
         self.updated_at = _utcnow()
+        self.free_capacity = self.max_capacity - self.current_load
         return super().save(*args, **kwargs)
 
     def to_dict(self):
@@ -40,6 +45,7 @@ class Vehicle(Document):
             "max_capacity": self.max_capacity,
             "status": self.status,
             "fuel_type": self.fuel_type,
+            "location": self.location.to_mongo()
         }
 
     def __str__(self):

@@ -1,6 +1,77 @@
-from flask import Blueprint, request
+import logging
 
-from ..models.trip import Trip
+from flask import Blueprint, jsonify, request
+from pymongo.errors import PyMongoError
+
+from ..services import fleet_engine_service as fleet
+
+log = logging.getLogger(__name__)
 
 trips_bp = Blueprint("trips", __name__, url_prefix="/api/trip")
 
+
+def _fail(message: str, code: int, **extra):
+    return jsonify({"status": "failed", "message": message, **extra}), code
+
+
+@trips_bp.route("/engine", methods=["GET"])
+def engine_health():
+    """Quick check that the C++ extension can be imported."""
+    try:
+        return jsonify({"status": "success", **fleet.engine_status()}), 200
+    except fleet.EngineUnavailableError as exc:
+        return _fail(str(exc), 503)
+
+
+@trips_bp.route("/assign", methods=["POST"])
+def assign_trip():
+    """
+    Single request:
+      {"weight": 1200, "pickup": {"lat": 19.07, "lon": 72.87},
+       "drop": {"lat": 18.52, "lon": 73.85}, "priority": "HIGH", "request_id": "abc"}
+    Batch:
+      {"requests": [ {...}, {...} ]}
+    Query params: ?debug=1 (include timings)   ?reserve=false (dry run, don't reserve)
+    """
+    payload = request.get_json(silent=True)
+    if payload is None:
+        return _fail("JSON body required", 400)
+
+    reserve = None
+    if "reserve" in request.args:
+        reserve = request.args["reserve"].strip().lower() not in ("0", "false", "no")
+
+    try:
+        result = fleet.assign(payload, reserve=reserve)
+    except fleet.DispatchInputError as exc:
+        return _fail(str(exc), 400)
+    except fleet.ReservationConflictError as exc:
+        return _fail(str(exc), 409)
+    except fleet.EngineUnavailableError as exc:
+        log.error("engine unavailable: %s", exc)
+        return _fail(str(exc), 503)
+    except fleet.EngineError as exc:
+        log.error("engine error: %s", exc)
+        return _fail("Optimization engine failed", 503)
+    except PyMongoError:
+        log.exception("database error during assign")
+        return _fail("Database unavailable", 503)
+    except Exception:
+        log.exception("unexpected error during assign")
+        return _fail("Internal error", 500)
+
+    if not result["assignments"]:
+        return _fail("No vehicle available for this request", 404,
+                     unassigned=result["unassigned"])
+
+    body = {
+        "status": "success",
+        "reserved": result["reserved"],
+        "assignments": result["assignments"],
+        "routes": result["routes"],
+        "unassigned": result["unassigned"],
+    }
+    if request.args.get("debug") == "1":
+        body["timings_ms"] = result["timings_ms"]
+        body["attempts"] = result["attempts"]
+    return jsonify(body), 200

@@ -4,6 +4,15 @@ from ..models.vehicle import Vehicle
 
 vehicle_bp = Blueprint("vehicle", __name__, url_prefix="/api/vehicle")
 
+def _location_from(data):
+    lat, lon = data.get("lat"), data.get("lon")
+    if lat is None and lon is None:
+        return None
+    lat, lon = float(lat), float(lon)  # raises on missing/non-numeric
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise ValueError("lat must be in -90..90 and lon in -180..180")
+    return [lon, lat]  # GeoJSON is longitude first
+
 @vehicle_bp.post("/add")
 def add_vehicle():
     data = request.get_json()
@@ -19,11 +28,13 @@ def add_vehicle():
     if not fuel_type: return {"status": "No fuel type"}, 400
 
     try:
+        location = _location_from(data)
         dataset = Vehicle(
             vehicle_model=model,
             max_capacity=max_capacity,
             status=status,
-            fuel_type=fuel_type
+            fuel_type=fuel_type,
+            location=location
         )
 
         dataset.save()
