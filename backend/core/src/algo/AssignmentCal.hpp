@@ -12,7 +12,7 @@ namespace delivery {
 }
 
 namespace algo {
-    class AssignmentOptimizer {
+    class AssignmentCal {
     public:
         std::vector<Assignment> optimize(const std::vector<vehicle::Vehicle*>& vehicles, const std::vector<delivery::Delivery*>& deliveries) const;
     };

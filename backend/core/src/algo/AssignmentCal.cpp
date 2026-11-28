@@ -18,7 +18,7 @@
 // rest no inference for this
 
 
-std::vector<algo::Assignment> algo::AssignmentOptimizer::optimize(
+std::vector<algo::Assignment> algo::AssignmentCal::optimize(
     const std::vector<vehicle::Vehicle*>& vehicles,
     const std::vector<delivery::Delivery*>& deliveries) const {
 
