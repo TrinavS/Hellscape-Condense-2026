@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type UIEvent } from "react";
 import CostingPanel from "./costing/CostingPanel";
 import { downloadCsv } from "./csv";
 import { backendRequest, getDrivers, getEngineStatus, getTrips, getVehicles, type AssignmentResponse, type BackendDriver, type BackendTrip, type BackendVehicle } from "./fleetApi";
@@ -147,6 +147,10 @@ export default function Home() {
   const [mapLayer, setMapLayer] = useState("Status");
   const [backendStatus, setBackendStatus] = useState<"connecting" | "connected" | "partial" | "offline">("connecting");
   const [engineReady, setEngineReady] = useState<boolean | null>(null);
+  const [navbarVisible, setNavbarVisible] = useState(true);
+  const contentPaneRef = useRef<HTMLDivElement>(null);
+  const floatingNavRef = useRef<HTMLElement>(null);
+  const previousScrollTop = useRef(0);
   const canManageVehicles = role === "OWNER";
   useEffect(() => {
     const saved = window.localStorage.getItem("wayfinder-theme-v2");
@@ -158,6 +162,16 @@ export default function Home() {
     document.documentElement.classList.toggle("dark", dark);
     window.localStorage.setItem("wayfinder-theme-v2", dark ? "dark" : "light");
   }, [dark, themeReady]);
+  useEffect(() => {
+    const navElement = floatingNavRef.current;
+    const activeLink = navElement?.querySelector<HTMLButtonElement>(".floating-nav-link.active");
+    if (!navElement || !activeLink) return;
+    const linkLeft = activeLink.getBoundingClientRect().left - navElement.getBoundingClientRect().left + navElement.scrollLeft;
+    const linkRight = linkLeft + activeLink.offsetWidth;
+    if (linkLeft < navElement.scrollLeft || linkRight > navElement.scrollLeft + navElement.clientWidth) {
+      navElement.scrollTo({ left: Math.max(0, linkLeft - 12), behavior: "smooth" });
+    }
+  }, [section]);
   useEffect(() => {
     let active = true;
     void Promise.allSettled([getVehicles(), getDrivers(), getTrips(), getEngineStatus()] as const).then(([vehicleResult, driverResult, tripResult, engineResult]) => {
@@ -208,6 +222,13 @@ export default function Home() {
   const dashboardSchedule = liveDataLoaded
     ? trips.filter(trip => trip.status !== "Completed").slice(0, 4).map(trip => ({ time: "—", meridiem: "", title: trip.route, desc: `${trip.vehicle} · ${trip.driver}`, tone: trip.status === "In progress" ? "blue" : "teal", tag: trip.status.toUpperCase() }))
     : [{time:"10:45",meridiem:"AM",title:"Mysuru → Bengaluru",desc:"Green Mile · Priya Nair",tone:"teal",tag:"ARRIVING"},{time:"12:15",meridiem:"PM",title:"Bengaluru → Chennai",desc:"Bluebird Express · Arjun M.",tone:"blue",tag:"IN TRANSIT"},{time:"01:30",meridiem:"PM",title:"Bengaluru → Mangaluru",desc:"Coastal Runner · Meera I.",tone:"amber",tag:"DEPARTING"},{time:"04:10",meridiem:"PM",title:"Hyderabad → Vijayawada",desc:"Sunrise Haul · Karan Singh",tone:"blue",tag:"IN TRANSIT"}];
+  function handleContentScroll(event: UIEvent<HTMLDivElement>) {
+    const nextScrollTop = event.currentTarget.scrollTop;
+    const movement = nextScrollTop - previousScrollTop.current;
+    if (nextScrollTop <= 8 || movement < -6) setNavbarVisible(true);
+    else if (movement > 6) setNavbarVisible(false);
+    previousScrollTop.current = nextScrollTop;
+  }
   function notify(message: string) { setToast(message); window.setTimeout(() => setToast(""), 2800); }
   async function addVehicle(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); const data = new FormData(event.currentTarget); const name = String(data.get("model") || "New fleet vehicle");
@@ -286,7 +307,14 @@ export default function Home() {
     if (!window.confirm(`Remove ${vehicle.name} from this demo fleet? Its trip records will remain in history, but costing estimates need a matching vehicle record.`)) return;
     setVehicles(prev => prev.filter(v => v.id !== vehicle.id)); setSelectedVehicle(current => current?.id === vehicle.id ? null : current); notify(`${vehicle.name} removed`);
   }
-  const navTo = (next: Section) => { setSection(next); setQuery(""); setFilter("All statuses"); };
+  const navTo = (next: Section) => {
+    setSection(next);
+    setQuery("");
+    setFilter("All statuses");
+    setNavbarVisible(true);
+    previousScrollTop.current = 0;
+    contentPaneRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   return <main className={`app-frame ${dark ? "theme-dark" : ""} ${section === "Costing" ? "printing-costing" : ""}`}>
     <aside className="sidebar">
@@ -297,8 +325,12 @@ export default function Home() {
     </aside>
 
     <section className="main-area">
-      <header className="topbar"><div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>{section}</strong></div><div className="top-actions"><span className="connection" aria-live="polite"><i/>{backendStatus === "connecting" ? "Connecting to backend" : backendStatus === "connected" ? "Backend connected" : backendStatus === "partial" ? "Backend partially available" : "Backend unavailable · sample data"}</span><button className="icon-button theme-toggle" aria-label="Toggle color theme" aria-pressed={dark} onClick={() => setDark(!dark)}><Icon name={dark ? "sun" : "moon"}/></button><button className="icon-button notification-button" aria-label="Notifications" onClick={() => notify("You’re all caught up")}><Icon name="bell"/><i/></button><span className="top-divider"/><button className="top-user" onClick={() => notify("Signed in as Sam Chen")}><Avatar initials="SC" tint="teal"/><Icon name="down" size={14}/></button></div></header>
-      <div className="content">
+      <header className={`topbar floating-navbar ${navbarVisible ? "navbar-visible" : "navbar-hidden"}`}>
+        <a className="floating-brand" href="#overview" aria-label="Wayfinder overview" onClick={event => { event.preventDefault(); navTo("Overview"); }}><span className="brand-mark"><Icon name="route" size={19}/></span><span>wayfinder<span className="brand-period">.</span></span></a>
+        <nav ref={floatingNavRef} className="floating-nav" aria-label="Workspace navigation">{nav.map(item => <button type="button" key={item.label} className={`floating-nav-link ${section === item.label ? "active" : ""}`} aria-current={section === item.label ? "page" : undefined} onClick={() => navTo(item.label)}>{item.label}</button>)}</nav>
+        <div className="top-actions"><span className="connection" aria-live="polite"><i/>{backendStatus === "connecting" ? "Connecting to backend" : backendStatus === "connected" ? "Backend connected" : backendStatus === "partial" ? "Backend partially available" : "Backend unavailable · sample data"}</span><button className="icon-button theme-toggle" aria-label="Toggle color theme" aria-pressed={dark} onClick={() => setDark(!dark)}><Icon name={dark ? "sun" : "moon"}/></button><button className="icon-button notification-button" aria-label="Notifications" onClick={() => notify("You’re all caught up")}><Icon name="bell"/><i/></button><span className="top-divider"/><button className="top-user" onClick={() => notify("Signed in as Sam Chen")}><Avatar initials="SC" tint="teal"/><Icon name="down" size={14}/></button></div>
+      </header>
+      <div className="content" ref={contentPaneRef} onScroll={handleContentScroll}>
         <div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-line"/>SATURDAY, NOVEMBER 28, 2026</div><h1>{section === "Overview" ? "Good morning, Sam" : section}</h1><p>{section === "Overview" ? "Here’s what’s happening across your fleet today." : section === "Live map" ? "A live view of every vehicle moving across your network." : section === "RBAC" ? "Manage workspace access and role permissions." : section === "Costing" ? "Review fuel spend, tune vehicle assumptions and estimate trip costs." : `Manage your ${section.toLowerCase()} across the Northstar network.`}</p></div><div className="heading-actions"><div className="date-chip"><Icon name="clock" size={15}/>Last updated <strong>just now</strong></div>{(section === "Vehicles" || section === "Drivers" || section === "Trips") && (canManageVehicles || (section === "Drivers" && role === "HR") || (section === "Trips" && role === "TRIP_MANAGER")) && <button className="button-primary" onClick={() => setModal(section)}><Icon name="plus" size={17}/>Add {section === "Vehicles" ? "vehicle" : section === "Drivers" ? "driver" : "trip"}</button>}</div></div>
 
         {section === "Overview" && <>

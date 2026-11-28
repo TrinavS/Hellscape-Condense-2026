@@ -178,3 +178,193 @@ body:has(.app-frame.theme-dark){background:#000!important}.app-frame.theme-dark,
 .app-frame .insight-glyph.alert-glyph { color: #a94747 !important; }
 .app-frame.theme-dark .icon-button,
 .app-frame.theme-dark .more-button { color: #fff; }
+
+/* Floating glass navigation and frosted fleet surfaces. */
+.main-area { position: relative; }
+.topbar.floating-navbar {
+  position: absolute;
+  z-index: 40;
+  top: 14px;
+  left: 26px;
+  right: 26px;
+  height: 64px;
+  flex: 0 0 64px;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 0 13px 0 16px;
+  border: 1px solid rgba(36, 123, 160, .18);
+  border-radius: 999px;
+  background: rgba(243, 246, 245, .78);
+  box-shadow: 0 14px 38px rgba(23, 50, 66, .12), inset 0 1px 0 rgba(255, 255, 255, .82);
+  backdrop-filter: blur(22px) saturate(155%);
+  -webkit-backdrop-filter: blur(22px) saturate(155%);
+  transition: transform .24s ease, opacity .2s ease, background .2s ease, box-shadow .2s ease;
+}
+.topbar.floating-navbar.navbar-hidden {
+  transform: translateY(calc(-100% - 22px));
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.floating-brand {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 9px;
+  color: var(--navy);
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -.45px;
+}
+.floating-brand .brand-mark { width: 36px; height: 36px; border-radius: 12px; }
+.floating-brand .brand-period { color: #247ba0; }
+.floating-nav {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.floating-nav::-webkit-scrollbar { display: none; }
+.floating-nav-link {
+  flex: 0 0 auto;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #526672;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background .18s ease, color .18s ease, transform .18s ease;
+}
+.floating-nav-link:hover { background: rgba(36, 123, 160, .09); color: #247ba0; }
+.floating-nav-link.active { background: #247ba0; color: #fff; box-shadow: 0 5px 14px rgba(36, 123, 160, .2); }
+.topbar.floating-navbar .top-actions { flex: 0 0 auto; gap: 11px; }
+.topbar.floating-navbar .icon-button:hover { background: rgba(36, 123, 160, .1); color: #247ba0; }
+.topbar.floating-navbar .top-user .avatar { background: #fff !important; color: #247ba0 !important; }
+.main-area > .content { padding-top: 105px; }
+
+.app-frame:not(.theme-dark) .sidebar {
+  background: rgba(36, 123, 160, .95);
+  border-right: 1px solid rgba(255, 255, 255, .18);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+}
+.app-frame:not(.theme-dark) .workspace-switch,
+.app-frame:not(.theme-dark) .plan-card {
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .13), 0 8px 24px rgba(12, 54, 76, .08);
+}
+.app-frame:not(.theme-dark) .panel,
+.app-frame:not(.theme-dark) .stat-card,
+.app-frame:not(.theme-dark) .map-visual,
+.app-frame:not(.theme-dark) .date-chip,
+.app-frame:not(.theme-dark) .search-box,
+.app-frame:not(.theme-dark) .select-wrap,
+.app-frame:not(.theme-dark) .button-secondary,
+.app-frame:not(.theme-dark) .modal-card,
+.app-frame:not(.theme-dark) .insight-shortcuts > button,
+.app-frame:not(.theme-dark) .vehicle-drawer,
+.app-frame:not(.theme-dark) .vehicle-detail-card,
+.app-frame:not(.theme-dark) .drawer-empty-state,
+.app-frame:not(.theme-dark) .insight-modal,
+.app-frame:not(.theme-dark) .schedule-date,
+.app-frame:not(.theme-dark) .map-filter-chips button,
+.app-frame:not(.theme-dark) .table-pagination button {
+  background-color: rgba(255, 255, 255, .76);
+  border-color: rgba(36, 123, 160, .16);
+  box-shadow: 0 12px 32px rgba(23, 50, 66, .07), inset 0 1px 0 rgba(255, 255, 255, .85);
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+}
+.app-frame:not(.theme-dark) .topbar.floating-navbar {
+  background: rgba(243, 246, 245, .78);
+  border-color: rgba(36, 123, 160, .2);
+}
+.app-frame:not(.theme-dark) .map-visual {
+  background: rgba(255, 255, 255, .72) !important;
+  background-image: none !important;
+}
+.app-frame:not(.theme-dark) :where(.modal-card input, .modal-card select, .role-select-label select, .member-row select) {
+  background: rgba(243, 246, 245, .78);
+  border-color: rgba(36, 123, 160, .2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .8);
+  backdrop-filter: blur(10px);
+}
+
+.app-frame.theme-dark .sidebar {
+  background: rgba(36, 123, 160, .96) !important;
+  border-right: 1px solid rgba(243, 246, 245, .18);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+}
+.app-frame.theme-dark .topbar.floating-navbar,
+.app-frame.theme-dark .panel,
+.app-frame.theme-dark .stat-card,
+.app-frame.theme-dark .map-visual,
+.app-frame.theme-dark .date-chip,
+.app-frame.theme-dark .search-box,
+.app-frame.theme-dark .select-wrap,
+.app-frame.theme-dark .button-secondary,
+.app-frame.theme-dark .modal-card,
+.app-frame.theme-dark .insight-shortcuts > button,
+.app-frame.theme-dark .vehicle-drawer,
+.app-frame.theme-dark .vehicle-detail-card,
+.app-frame.theme-dark .drawer-empty-state,
+.app-frame.theme-dark .insight-modal,
+.app-frame.theme-dark .schedule-date,
+.app-frame.theme-dark .map-filter-chips button,
+.app-frame.theme-dark .table-pagination button {
+  background: rgba(0, 0, 0, .82) !important;
+  border-color: rgba(36, 123, 160, .35) !important;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .32), inset 0 1px 0 rgba(243, 246, 245, .055);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+}
+.app-frame.theme-dark .floating-brand { color: #fff; }
+.app-frame.theme-dark .floating-brand .brand-period { color: #f3f6f5; }
+.app-frame.theme-dark .floating-nav-link { color: #f3f6f5; }
+.app-frame.theme-dark .floating-nav-link:hover { background: rgba(243, 246, 245, .12); }
+.app-frame.theme-dark .floating-nav-link.active { background: #f3f6f5; color: #247ba0; box-shadow: 0 5px 16px rgba(243, 246, 245, .12); }
+.app-frame.theme-dark .topbar.floating-navbar .icon-button:hover { background: rgba(243, 246, 245, .12); color: #fff; }
+.app-frame.theme-dark :where(.modal-card input, .modal-card select, .role-select-label select, .member-row select) {
+  background: rgba(0, 0, 0, .78) !important;
+  border-color: rgba(36, 123, 160, .42) !important;
+  box-shadow: inset 0 1px 0 rgba(243, 246, 245, .045);
+  backdrop-filter: blur(10px);
+}
+
+@media (max-width: 850px) {
+  .topbar.floating-navbar { left: 12px; right: 12px; gap: 8px; padding-left: 10px; }
+  .floating-brand { gap: 0; }
+  .floating-brand > span:last-child { display: none; }
+  .topbar.floating-navbar .top-actions { gap: 5px; }
+  .topbar.floating-navbar .connection { width: 8px; overflow: hidden; font-size: 0; gap: 0; }
+  .floating-nav-link { padding: 0 9px; }
+  .main-area > .content { padding-top: 96px; }
+}
+@media (max-width: 600px) {
+  .topbar.floating-navbar { top: 9px; left: 8px; right: 8px; height: 52px; flex-basis: 52px; gap: 3px; padding: 0 7px; }
+  .floating-brand .brand-mark { width: 32px; height: 32px; border-radius: 11px; }
+  .floating-nav { justify-content: flex-start; gap: 1px; }
+  .floating-nav-link { min-height: 34px; padding: 0 8px; font-size: 8px; }
+  .topbar.floating-navbar .top-actions { gap: 2px; }
+  .topbar.floating-navbar .icon-button { width: 27px; height: 29px; }
+  .topbar.floating-navbar .top-divider,
+  .topbar.floating-navbar .top-user > svg { display: none; }
+  .topbar.floating-navbar .top-user { gap: 0; }
+  .topbar.floating-navbar .top-user .avatar { width: 26px; height: 26px; flex-basis: 26px; }
+  .main-area > .content { padding-top: 78px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .topbar.floating-navbar,
+  .floating-nav-link { transition-duration: .01ms; }
+}

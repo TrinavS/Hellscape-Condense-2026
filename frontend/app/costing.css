@@ -551,3 +551,40 @@
 .costing-dark .costing-fuel-switcher{background:#000;border-color:#247ba0}
 .costing-dark .costing-fuel-switcher button.costing-selected-fuel{background:#247ba0;color:#fff}
 .costing-dark .costing-fuel-tag.costing-blue,.costing-dark .costing-fuel-tag.costing-petrol,.costing-dark .costing-fuel-tag.costing-diesel,.costing-dark .costing-fuel-tag.costing-cng,.costing-dark .costing-fuel-glyph.costing-blue,.costing-dark .costing-fuel-glyph.costing-petrol,.costing-dark .costing-fuel-glyph.costing-diesel,.costing-dark .costing-fuel-glyph.costing-cng{background:#247ba0;color:#fff}
+
+.app-frame:not(.theme-dark) .costing-page .costing-notice,
+.app-frame:not(.theme-dark) .costing-page .costing-panel,
+.app-frame:not(.theme-dark) .costing-page .costing-metric-card,
+.app-frame:not(.theme-dark) .costing-page .costing-calculation-result,
+.app-frame:not(.theme-dark) .costing-page .costing-measured-results,
+.app-frame:not(.theme-dark) .costing-page .costing-formula-box,
+.app-frame:not(.theme-dark) .costing-page .costing-fuel-switcher {
+  background: rgba(255, 255, 255, .76);
+  border-color: rgba(36, 123, 160, .16);
+  box-shadow: 0 12px 32px rgba(23, 50, 66, .07), inset 0 1px 0 rgba(255, 255, 255, .85);
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+}
+.app-frame:not(.theme-dark) .costing-page :where(input, select) {
+  background: rgba(243, 246, 245, .78);
+  border-color: rgba(36, 123, 160, .2);
+  backdrop-filter: blur(10px);
+}
+.app-frame.theme-dark .costing-page .costing-notice,
+.app-frame.theme-dark .costing-page .costing-panel,
+.app-frame.theme-dark .costing-page .costing-metric-card,
+.app-frame.theme-dark .costing-page .costing-calculation-result,
+.app-frame.theme-dark .costing-page .costing-measured-results,
+.app-frame.theme-dark .costing-page .costing-formula-box,
+.app-frame.theme-dark .costing-page .costing-fuel-switcher {
+  background: rgba(0, 0, 0, .82) !important;
+  border-color: rgba(36, 123, 160, .35) !important;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .32), inset 0 1px 0 rgba(243, 246, 245, .055);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+}
+.app-frame.theme-dark .costing-page :where(input, select) {
+  background: rgba(0, 0, 0, .78) !important;
+  border-color: rgba(36, 123, 160, .42) !important;
+  backdrop-filter: blur(10px);
+}
