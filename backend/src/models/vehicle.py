@@ -32,7 +32,9 @@ class Vehicle(Document):
     location = PointField()
     current_load = IntField(default=0, min_value=0)
     free_capacity = IntField()
+
     created_at = DateTimeField(default=_utcnow)
+    updated_at = DateTimeField(default=_utcnow)
 
     def save(self, *args, **kwargs):
         self.updated_at = _utcnow()
@@ -46,8 +48,11 @@ class Vehicle(Document):
             "max_capacity": self.max_capacity,
             "status": self.status,
             "fuel_type": self.fuel_type,
-            "location": self.location.to_mongo(),
-            "created_at": self.created_at.isoformat()
+            "location": self.location.to_mongo() if self.location else None,
+            "current_load": self.current_load,
+            "free_capacity": self.free_capacity,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+            "updated_at": self.updated_at.isoformat() if self.updated_at else None
         }
 
     def __str__(self):
