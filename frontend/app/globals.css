@@ -157,8 +157,22 @@ body:has(.app-frame.theme-dark){background:#000!important}.app-frame.theme-dark,
   .printing-costing button{display:none!important}
 }
 
-/* Keep the Wayfinder mark and icon tiles on the same white backing in both themes. */
-.app-frame :where(.brand-mark,.workspace-icon,.stat-icon,.vehicle-cell-icon,.vehicle-list-pin,.modal-icon,.vehicle-history-icon,.insight-glyph,.vehicle-pin:not(.pin-sos),.icon-button,.more-button){background:#fff!important;color:#247ba0!important;border:1px solid #247ba0!important;}
-.app-frame .brand-mark,.app-frame .workspace-icon{box-shadow:0 1px 5px #142f3a24;}
-.app-frame .insight-glyph.alert-glyph{background:#fff!important;color:#a94747!important;border-color:#a94747!important;}
-.app-frame .vehicle-pin.pin-sos{color:#fff!important;}
+/* Keep logo tiles white, with no perimeter border or shadow in either theme. */
+.app-frame .brand-mark,
+.app-frame .workspace-icon,
+.app-frame .stat-icon,
+.app-frame .vehicle-cell-icon,
+.app-frame .vehicle-list-pin,
+.app-frame .modal-icon,
+.app-frame .vehicle-history-icon,
+.app-frame .insight-glyph,
+.app-frame .vehicle-pin:not(.pin-sos) {
+  background: #fff !important;
+  color: #247ba0 !important;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+.app-frame .insight-glyph.alert-glyph { color: #a94747 !important; }
+.app-frame.theme-dark .icon-button,
+.app-frame.theme-dark .more-button { color: #fff; }

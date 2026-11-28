@@ -499,8 +499,17 @@
   .costing-history-actions { flex-wrap: wrap; justify-content: flex-end; }
 }
 
-.costing-page :where(.costing-metric-icon,.costing-icon-blue,.costing-icon-pale,.costing-fuel-glyph,.costing-calculator-badge){background:#fff!important;color:#247ba0!important;border:1px solid #247ba0!important;}
-.costing-page .costing-metric-icon,.costing-page .costing-fuel-glyph,.costing-page .costing-calculator-badge{box-shadow:0 1px 5px #142f3a1f;}
+.costing-page .costing-metric-icon,
+.costing-page .costing-icon-blue,
+.costing-page .costing-icon-pale,
+.costing-page .costing-fuel-glyph,
+.costing-page .costing-calculator-badge {
+  background: #fff !important;
+  color: #247ba0 !important;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
 
 @media (max-width: 1080px) {
   .costing-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
