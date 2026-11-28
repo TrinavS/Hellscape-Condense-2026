@@ -42,10 +42,16 @@ def add_vehicle():
 
 @vehicle_bp.get("/")
 def get_vehicles():
-    vehicles = Vehicle.objects().limit(20)
+    prefix = request.args.get("prefix", "")
+    limit = request.args.get("limit", 20, type=int)
+    limit = max(1, min(limit, 100))
+    vehicles = Vehicle.objects(
+        vehicle_model__istartswith=prefix
+    ).limit(limit)
+
     return {
         "vehicles": {
-            str(vehicle.vehicle_id) : vehicle.to_dict()
-        } for vehicle in vehicles
+            str(vehicle.vehicle_id): vehicle.to_dict()
+            for vehicle in vehicles
+        }
     }, 200
-
