@@ -1,0 +1,44 @@
+from flask import Blueprint, request
+
+from ..models.driver import Driver
+
+driver_bp = Blueprint("driver", __name__, url_prefix="/api/drivers")
+
+@driver_bp.post("/add")
+def add_driver():
+    data = request.get_json()
+
+    name = data.get("name")
+    contact = data.get("contact")
+    license = data.get("license")
+    license_type = data.get("license_type")
+    experience_years = data.get("experience_years")
+    status = data.get("status")
+
+    if not name: return {"status": "no name"}, 200
+    if not contact: return {"status": "no contact"}, 200
+    if not license: return {"status": "no license"}, 200
+    if not license_type: return {"status": "no license_type"}, 200
+    if not experience_years: return {"status": "no experience_years"}, 200
+    if not status: return {"status": "no status"}, 200
+
+    try:
+        dataset = Driver(
+            name = name,
+            contact = contact,
+            license = license,
+            license_type = license_type,
+            experience_years = experience_years,
+            status = status
+        )
+        dataset.save()
+
+        return {
+            "status": "success",
+            "driver Id" : str(dataset.driver_id),
+            "message" : "driver added"
+        }, 200
+
+    except Exception as e:
+        return {"status": "failed", "message": str(e)}, 500
+
