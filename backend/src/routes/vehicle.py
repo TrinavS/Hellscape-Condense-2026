@@ -1,4 +1,5 @@
 from flask import Blueprint, request
+from uuid import UUID
 
 from ..models.vehicle import Vehicle
 
@@ -75,3 +76,28 @@ def get_vehicles():
             for vehicle in vehicles
         }
     }, 200
+
+@vehicle_bp.delete("/<vehicle_id>")
+def delete_vehicle(vehicle_id):
+    try:
+        vehicle_id = UUID(vehicle_id)
+        vehicle = Vehicle.objects(vehicle_id=vehicle_id).first()
+
+        if not vehicle:
+            return {
+                "status": "failed",
+                "message": "Vehicle not found"
+            }, 404
+
+        vehicle.delete()
+
+        return {
+            "status": "success",
+            "message": "Vehicle deleted"
+        }, 200
+
+    except ValueError:
+        return {
+            "status": "failed",
+            "message": "Invalid vehicle ID"
+        }, 400
