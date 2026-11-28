@@ -469,6 +469,36 @@
 .costing-dark .costing-fuel-tag.costing-cng, .costing-dark .costing-fuel-glyph.costing-cng { background: #247ba0; color: #fff; }
 .costing-dark .costing-notice { background: #000; }
 
+.costing-table-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; padding: 0 0 10px; }
+.costing-table-controls label { display: grid; gap: 5px; color: var(--cost-muted); font-size: 8px; font-weight: 600; }
+.costing-table-controls select { min-width: 120px; height: 31px; padding: 0 8px; border: 1px solid var(--cost-line); border-radius: 6px; background: var(--cost-panel); color: var(--cost-ink); font-size: 9px; }
+.costing-export-button { min-height: 31px; padding: 0 10px; border: 1px solid var(--cost-line); border-radius: 6px; background: var(--cost-panel); color: var(--cost-blue); font-size: 8px; font-weight: 600; }
+.costing-export-button:hover { background: var(--cost-soft); }
+.costing-table-controls .costing-export-button:first-of-type { margin-left: auto; }
+.costing-sort-button { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font-size: inherit; font-weight: inherit; letter-spacing: inherit; white-space: nowrap; }
+.costing-sort-button span { color: var(--cost-blue); font-size: 10px; }
+.costing-history-actions { display: flex; align-items: center; gap: 7px; }
+.costing-empty-state { display: grid; gap: 6px; }
+.costing-empty-state strong { color: var(--cost-ink); font-size: 9px; }
+.costing-empty-state span { line-height: 1.5; }
+.costing-fill-up-hint { grid-column: 1 / -1; margin: 0; color: var(--cost-muted); font-size: 8px; line-height: 1.45; }
+.costing-save-message { grid-column: 1 / -1; color: var(--cost-blue); font-size: 9px; line-height: 1.45; }
+.costing-print-range { display: none; }
+.costing-dark .costing-table-controls label { color: #fff; }
+.costing-dark .costing-table-controls select,.costing-dark .costing-export-button { background: #000; border-color: #247ba0; color: #fff; }
+.costing-dark .costing-export-button:hover { background: #111; }
+.costing-dark .costing-sort-button,.costing-dark .costing-sort-button span { color: #fff; }
+.costing-dark .costing-empty-state strong { color: #fff; }
+
+@media (max-width: 650px) {
+  .costing-table-controls { align-items: stretch; }
+  .costing-table-controls label { flex: 1 1 calc(50% - 5px); }
+  .costing-table-controls select { width: 100%; min-width: 0; }
+  .costing-table-controls .costing-export-button:first-of-type { margin-left: 0; }
+  .costing-export-button { flex: 1 1 auto; }
+  .costing-history-actions { flex-wrap: wrap; justify-content: flex-end; }
+}
+
 @media (max-width: 1080px) {
   .costing-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .costing-analysis-grid, .costing-operations-grid { grid-template-columns: minmax(0, 1fr); }

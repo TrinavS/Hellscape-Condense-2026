@@ -71,3 +71,88 @@ body:has(.app-frame.theme-dark){background:#000!important}.app-frame.theme-dark,
 .app-frame.theme-dark .legend-teal,.app-frame.theme-dark .legend-navy,.app-frame.theme-dark .live-dot,.app-frame.theme-dark .connection i,.app-frame.theme-dark .health-indicator,.app-frame.theme-dark .tiny-live i,.app-frame.theme-dark .trip-kpis i,.app-frame.theme-dark .plan-meter span,.app-frame.theme-dark .fuel-track i,.app-frame.theme-dark .fuel-mini span,.app-frame.theme-dark .permission-yes{background:#247ba0}
 .app-frame.theme-dark .page-heading h1,.app-frame.theme-dark .stat-value,.app-frame.theme-dark .panel-title{color:#fff}
 .app-frame.theme-dark .sidebar :where(*){color:#fff}
+
+.table-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin-left:auto}
+.table-actions .compact{margin-left:0}
+.details-link{padding:4px 0;border:0;background:transparent;color:var(--ocean);font-size:9px;font-weight:600;text-align:left;text-decoration:underline;text-decoration-color:transparent;text-underline-offset:3px}
+.details-link:hover{text-decoration-color:currentColor}
+.row-actions{display:flex;align-items:center;justify-content:flex-end;gap:5px}
+.remove-row-button{width:auto;padding:0 6px;font-size:8px}
+.sort-button{display:inline-flex;align-items:center;gap:4px}
+.drawer-backdrop{position:fixed;inset:0;z-index:45;display:flex;justify-content:flex-end;background:#06121d99;backdrop-filter:blur(2px)}
+.vehicle-drawer{width:min(460px,100%);height:100%;display:flex;flex-direction:column;background:var(--panel);color:var(--ink);border-left:1px solid var(--line);box-shadow:-14px 0 38px #00101d26}
+.vehicle-drawer-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:22px 20px 17px;border-bottom:1px solid var(--line)}
+.vehicle-drawer-head h2{margin:9px 0 4px;color:var(--charcoal);font-size:20px;letter-spacing:-.4px}
+.vehicle-drawer-head p{margin:0;color:var(--muted);font-size:10px}
+.vehicle-drawer-content{flex:1;min-height:0;overflow-y:auto;padding:16px 20px 20px}
+.vehicle-detail-card{padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--soft)}
+.vehicle-detail-top{display:flex;align-items:center;gap:9px}
+.vehicle-detail-top>span:nth-child(2){min-width:0;flex:1}
+.vehicle-detail-top strong,.vehicle-detail-top small{display:block}
+.vehicle-detail-top strong{color:var(--charcoal);font-size:10px}
+.vehicle-detail-top small{margin-top:4px;color:var(--muted);font-size:8px}
+.vehicle-level-row{display:flex;justify-content:space-between;margin-top:17px;color:var(--muted);font-size:9px}
+.vehicle-level-row strong{color:var(--charcoal);font-size:10px}
+.vehicle-level-track{height:7px;margin-top:7px;overflow:hidden;border-radius:7px;background:var(--line)}
+.vehicle-level-track span{display:block;height:100%;border-radius:inherit;background:var(--ocean)}
+.vehicle-detail-card dl{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0 0;padding-top:13px;border-top:1px solid var(--line)}
+.vehicle-detail-card dl div{min-width:0}
+.vehicle-detail-card dt{color:var(--muted);font-size:8px}
+.vehicle-detail-card dd{margin:5px 0 0;color:var(--charcoal);font-size:9px;font-weight:600;overflow-wrap:anywhere}
+.vehicle-drawer-section{margin-top:20px}
+.vehicle-section-heading{display:flex;align-items:center;gap:7px;margin-bottom:8px}
+.vehicle-section-heading h3{margin:0;color:var(--charcoal);font-size:11px}
+.vehicle-section-heading>span{min-width:18px;height:18px;display:grid;place-items:center;padding:0 5px;border-radius:10px;background:var(--soft);color:var(--muted);font-size:8px}
+.vehicle-history-list{border-top:1px solid var(--line)}
+.vehicle-history-list article{min-width:0;display:flex;align-items:center;gap:9px;padding:10px 1px;border-bottom:1px solid var(--line)}
+.vehicle-history-icon{width:27px;height:27px;flex:0 0 auto;display:grid;place-items:center;border-radius:7px;background:#247ba01a;color:var(--ocean)}
+.vehicle-history-list article>div{min-width:0;flex:1}
+.vehicle-history-list strong,.vehicle-history-list small{display:block;overflow:hidden;text-overflow:ellipsis}
+.vehicle-history-list strong{color:var(--charcoal);font-size:9px}
+.vehicle-history-list small{margin-top:4px;color:var(--muted);font-size:8px}
+.vehicle-history-list .badge{flex:0 0 auto}
+.drawer-empty-state{padding:14px;border:1px dashed var(--line);border-radius:8px;color:var(--muted)}
+.drawer-empty-state strong{color:var(--charcoal);font-size:9px}
+.drawer-empty-state p{margin:5px 0 0;font-size:8px;line-height:1.5}
+.vehicle-drawer-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 20px;border-top:1px solid var(--line);color:var(--muted);font-size:8px}
+.app-frame.theme-dark .vehicle-drawer{background:#000;border-color:#247ba0;color:#fff}
+.app-frame.theme-dark .vehicle-detail-card,.app-frame.theme-dark .vehicle-section-heading>span,.app-frame.theme-dark .drawer-empty-state{background:#000;border-color:#247ba0}
+.app-frame.theme-dark .vehicle-drawer :where(h2,h3,strong,dd){color:#fff}
+.app-frame.theme-dark .vehicle-drawer :where(p,small,dt,.vehicle-level-row,.vehicle-drawer-footer){color:#fff}
+.app-frame.theme-dark .vehicle-history-list article,.app-frame.theme-dark .vehicle-detail-card dl,.app-frame.theme-dark .vehicle-drawer-head,.app-frame.theme-dark .vehicle-drawer-footer,.app-frame.theme-dark .vehicle-history-list{border-color:#247ba0}
+.app-frame.theme-dark :where(.details-link,.sort-button){color:#fff}
+.app-frame :where(button,a,input,select):focus-visible{outline:3px solid #247ba0;outline-offset:3px}
+.app-frame.theme-dark :where(button,a,input,select):focus-visible{outline-color:#fff}
+.app-frame:not(.theme-dark) .main-area :where(.breadcrumbs,.connection,.date-chip,.page-heading p,.stat-label,.stat-foot,.panel-heading p,.table-pagination,.fuel-cell,.vehicle-cell small,.person-cell small,.trip-id small,.schedule-info p,.schedule-time,.schedule-time small,.page-footer,.empty-state p,.route-text,.select-wrap,.search-box,.full-map-list small){color:#526672}
+.app-frame:not(.theme-dark) .main-area .search-box input::placeholder{color:#526672;opacity:.8}
+
+@media(max-width:650px){
+  .table-toolbar{flex-wrap:wrap}
+  .table-actions{width:100%;justify-content:flex-end}
+  .table-actions .compact{min-height:32px}
+  .drawer-backdrop{align-items:stretch}
+  .vehicle-drawer{width:100%;max-width:none}
+  .vehicle-drawer-head,.vehicle-drawer-content,.vehicle-drawer-footer{padding-left:14px;padding-right:14px}
+  .vehicle-drawer-head h2{font-size:18px}
+  .vehicle-detail-card dl{grid-template-columns:1fr}
+}
+
+@media print{
+  .app-frame.printing-costing{height:auto!important;min-height:0!important;display:block!important;overflow:visible!important;background:#fff!important;color:#111!important}
+  .printing-costing .sidebar,.printing-costing .topbar,.printing-costing .page-footer,.printing-costing .page-heading{display:none!important}
+  .printing-costing .main-area,.printing-costing .content{height:auto!important;min-height:0!important;max-height:none!important;overflow:visible!important;background:#fff!important}
+  .printing-costing .content{width:100%!important;max-width:none!important;margin:0!important;padding:0!important}
+  .printing-costing .costing-table-controls,.printing-costing .costing-hide-print,.printing-costing .costing-calculator-panel,.printing-costing .costing-operations-grid{display:none!important}
+  .printing-costing .costing-page{gap:10px!important;color:#111!important;background:#fff!important}
+  .printing-costing .costing-page :where(*){color:#111!important}
+  .printing-costing .costing-page::before{content:"Wayfinder · Fuel Cost Summary";display:block;padding:0 0 10px;border-bottom:2px solid #247ba0;color:#111;font-size:20px;font-weight:700}
+  .printing-costing .costing-print-range{display:block;margin:0 0 8px;color:#333;font-size:9pt}
+  .printing-costing .costing-panel,.printing-costing .costing-metric-card,.printing-costing .costing-notice{break-inside:avoid;background:#fff!important;color:#111!important;box-shadow:none!important;border-color:#b8c5cc!important}
+  .printing-costing .costing-metric-value,.printing-costing .costing-panel-heading h2,.printing-costing .costing-trip-table td strong{color:#111!important}
+  .printing-costing .costing-table-wrap{overflow:visible!important}
+  .printing-costing .costing-trip-table{min-width:0!important}
+  .printing-costing .costing-trip-table th,.printing-costing .costing-trip-table td{color:#333!important;font-size:8pt!important}
+  .printing-costing .costing-sort-button{display:inline-flex!important;color:#333!important}
+  .printing-costing .costing-disclaimer{color:#444!important}
+  .printing-costing button{display:none!important}
+}

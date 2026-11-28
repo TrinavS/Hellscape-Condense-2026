@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { downloadCsv } from "../csv";
 
 const styles = Object.fromEntries([
   "page", "dark", "notice", "noticeIcon", "infoDot", "savedLabel", "metrics", "metricCard", "panel", "metricLabel", "metricValue", "metricFoot", "metricIcon", "iconBlue", "iconPale", "analysisGrid", "operationsGrid", "panelHeading", "eyebrow", "sampleTag", "fuelBreakdown", "fuelRow", "fuelRowHeading", "fuelGlyph", "fuelName", "fuelAmount", "barTrack", "fuelRowFoot", "panelFootnote", "calculatorPanel", "fuelSwitcher", "selectedFuel", "fieldLabel", "calculatorBadge", "assumptionFields", "inputWithPrefix", "calculationResult", "calculatorNote", "fillUpForm", "vehicleField", "measuredResults", "updateCheckbox", "primaryButton", "costModelPanel", "formulaBox", "modelFoot", "tripTablePanel", "tableWrap", "tripTable", "tableAmount", "fuelTag", "emptyState", "fillUpHistory", "disclaimer", "blue", "petrol", "diesel", "cng",
@@ -10,7 +11,7 @@ type FuelType = "EV" | "Petrol" | "Diesel" | "CNG";
 type FuelSettings = { unitPrice: number; efficiency: number };
 type FuelSettingsMap = Record<FuelType, FuelSettings>;
 type FleetVehicle = { id: string; name: string; model: string; plate: string; fuel: FuelType; status: string };
-type FleetTrip = { id: string; vehicle: string; route: string; status: string; distance: string };
+type FleetTrip = { id: string; vehicle: string; route: string; status: string; distance: string; serviceDate: string };
 type FillUp = {
   id: string;
   date: string;
@@ -92,9 +93,14 @@ function loadFillUps(): FillUp[] {
 export default function CostingPanel({ vehicles, trips, dark }: { vehicles: FleetVehicle[]; trips: FleetTrip[]; dark: boolean }) {
   const [settings, setSettings] = useState<FuelSettingsMap>(DEFAULT_SETTINGS);
   const [fillUps, setFillUps] = useState<FillUp[]>([]);
+  const [saveMessage, setSaveMessage] = useState("");
   const [storageReady, setStorageReady] = useState(false);
   const [selectedFuel, setSelectedFuel] = useState<FuelType>("Diesel");
   const [distanceInput, setDistanceInput] = useState("350");
+  const [dateRange, setDateRange] = useState<"7d" | "30d" | "all">("30d");
+  const [fuelFilter, setFuelFilter] = useState<FuelType | "all">("all");
+  const [sortColumn, setSortColumn] = useState<"vehicle" | "fuel" | "distanceKm" | "costPerKm" | "spend">("spend");
+  const [sortAscending, setSortAscending] = useState(false);
   const [fillUpForm, setFillUpForm] = useState<FillUpForm>({
     vehicleId: vehicles[0]?.id ?? "",
     distanceKm: "",
@@ -131,6 +137,7 @@ export default function CostingPanel({ vehicles, trips, dark }: { vehicles: Flee
       vehicleId: vehicle.id,
       route: trip.route,
       status: trip.status,
+      serviceDate: trip.serviceDate,
       fuel: vehicle.fuel,
       distanceKm,
       quantity,
@@ -139,18 +146,31 @@ export default function CostingPanel({ vehicles, trips, dark }: { vehicles: Flee
     }];
   }), [trips, vehicles, settings]);
 
-  const totals = useMemo(() => tripEstimates.reduce((sum, trip) => ({
+  const visibleTripEstimates = useMemo(() => {
+    const latestDate = tripEstimates.reduce((latest, trip) => trip.serviceDate > latest ? trip.serviceDate : latest, "");
+    const fromDate = new Date(`${latestDate || "2026-11-28"}T00:00:00.000Z`);
+    if (dateRange !== "all") fromDate.setUTCDate(fromDate.getUTCDate() - (dateRange === "7d" ? 6 : 29));
+    const startDate = fromDate.toISOString().slice(0, 10);
+    return tripEstimates.filter((trip) => (dateRange === "all" || trip.serviceDate >= startDate) && (fuelFilter === "all" || trip.fuel === fuelFilter)).sort((a, b) => {
+      const left = a[sortColumn];
+      const right = b[sortColumn];
+      const comparison = typeof left === "number" && typeof right === "number" ? left - right : String(left).localeCompare(String(right));
+      return comparison * (sortAscending ? 1 : -1);
+    });
+  }, [tripEstimates, dateRange, fuelFilter, sortColumn, sortAscending]);
+
+  const totals = useMemo(() => visibleTripEstimates.reduce((sum, trip) => ({
     spend: sum.spend + trip.spend,
     distanceKm: sum.distanceKm + trip.distanceKm,
-  }), { spend: 0, distanceKm: 0 }), [tripEstimates]);
+  }), { spend: 0, distanceKm: 0 }), [visibleTripEstimates]);
 
   const fuelSummary = useMemo(() => FUEL_TYPES.map((fuel) => {
-    const rows = tripEstimates.filter((trip) => trip.fuel === fuel);
+    const rows = visibleTripEstimates.filter((trip) => trip.fuel === fuel);
     const distanceKm = rows.reduce((sum, row) => sum + row.distanceKm, 0);
     const quantity = rows.reduce((sum, row) => sum + row.quantity, 0);
     const spend = rows.reduce((sum, row) => sum + row.spend, 0);
     return { fuel, distanceKm, quantity, spend, vehicles: new Set(rows.map((row) => row.vehicleId)).size };
-  }), [tripEstimates]);
+  }), [visibleTripEstimates]);
 
   const highestFuelSpend = [...fuelSummary].sort((a, b) => b.spend - a.spend)[0];
   const peakSpend = Math.max(...fuelSummary.map((item) => item.spend), 1);
@@ -168,6 +188,21 @@ export default function CostingPanel({ vehicles, trips, dark }: { vehicles: Flee
   const measuredMileage = fillQuantity > 0 ? fillDistance / fillQuantity : 0;
   const measuredUnitPrice = fillQuantity > 0 ? fillAmount / fillQuantity : 0;
   const measuredCostPerKm = fillDistance > 0 ? fillAmount / fillDistance : 0;
+
+  function changeSort(column: typeof sortColumn) {
+    if (sortColumn === column) setSortAscending((current) => !current);
+    else { setSortColumn(column); setSortAscending(true); }
+  }
+
+  function exportEstimates() {
+    downloadCsv("wayfinder-cost-estimates.csv", ["Trip ID", "Vehicle", "Route", "Service date", "Powertrain", "Distance km", "Estimated energy", "Cost per km INR", "Estimated cost INR"], visibleTripEstimates.map((trip) => [trip.id, trip.vehicle, trip.route, trip.serviceDate, FUEL_META[trip.fuel].name, trip.distanceKm, `${trip.quantity.toFixed(2)} ${FUEL_META[trip.fuel].unit}`, trip.costPerKm.toFixed(2), trip.spend.toFixed(2)]));
+  }
+
+  function exportFillUps() {
+    downloadCsv("wayfinder-fill-up-history.csv", ["Date", "Vehicle", "Vehicle ID", "Powertrain", "Distance km", "Energy added", "Measured mileage", "Unit rate INR", "Amount paid INR"], fillUps.map((entry) => [entry.date, entry.vehicleName, entry.vehicleId, FUEL_META[entry.fuel].name, entry.distanceKm, `${entry.quantity} ${FUEL_META[entry.fuel].unit}`, `${entry.efficiency} ${FUEL_META[entry.fuel].measure}`, entry.unitPrice.toFixed(2), entry.amount.toFixed(2)]));
+  }
+
+  const sortButton = (label: string, column: typeof sortColumn) => <th aria-sort={sortColumn === column ? (sortAscending ? "ascending" : "descending") : "none"}><button type="button" className="costing-sort-button" aria-label={`Sort by ${label.toLowerCase()}`} onClick={() => changeSort(column)}>{label}<span aria-hidden="true">{sortColumn === column ? (sortAscending ? "↑" : "↓") : "↕"}</span></button></th>;
 
   function updateSetting(field: keyof FuelSettings, value: string) {
     const nextValue = numberValue(value);
@@ -195,6 +230,7 @@ export default function CostingPanel({ vehicles, trips, dark }: { vehicles: Flee
       efficiency,
     };
     setFillUps((previous) => [entry, ...previous].slice(0, 100));
+    setSaveMessage(`${selectedVehicle.name} fill-up saved. Measured mileage is ${efficiency.toFixed(2)} ${FUEL_META[selectedVehicle.fuel].measure}.`);
     if (applyFillUp) {
       setSettings((previous) => ({
         ...previous,
@@ -205,11 +241,19 @@ export default function CostingPanel({ vehicles, trips, dark }: { vehicles: Flee
   }
 
   function updateFillField(field: keyof FillUpForm, value: string) {
+    setSaveMessage("");
     setFillUpForm((previous) => ({ ...previous, [field]: value }));
   }
 
   return (
     <div className={`${styles.page} ${dark ? styles.dark : ""}`}>
+      <div className="costing-table-controls costing-hide-print" role="group" aria-label="Costing report controls">
+        <label>Trip period<select aria-label="Filter estimates by trip period" value={dateRange} onChange={(event) => setDateRange(event.target.value as typeof dateRange)}><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="all">All available</option></select></label>
+        <label>Powertrain<select aria-label="Filter estimates by powertrain" value={fuelFilter} onChange={(event) => setFuelFilter(event.target.value as typeof fuelFilter)}><option value="all">All fuel types</option>{FUEL_TYPES.map((fuel) => <option key={fuel} value={fuel}>{FUEL_META[fuel].name}</option>)}</select></label>
+        <button type="button" className="costing-export-button" onClick={exportEstimates}>Export estimates CSV</button>
+        <button type="button" className="costing-export-button costing-print-button" onClick={() => window.print()}>Print summary</button>
+      </div>
+      <p className="costing-print-range">Period: {dateRange === "all" ? "All available" : dateRange === "7d" ? "Last 7 days" : "Last 30 days"} · Powertrain: {fuelFilter === "all" ? "All fuel types" : FUEL_META[fuelFilter].name}</p>
       <div className={styles.notice}>
         <span className={styles.noticeIcon}>i</span>
         <span>Spend estimates use listed trip distances and your editable fuel assumptions. Enter real fill-ups below to calculate measured mileage and cost per km.</span>
@@ -271,7 +315,7 @@ export default function CostingPanel({ vehicles, trips, dark }: { vehicles: Flee
             <span className={styles.calculatorBadge}><FuelGlyph electric={selectedFuel === "EV"}/></span>
           </div>
           <div className={styles.fuelSwitcher} role="group" aria-label="Select fuel type">
-            {FUEL_TYPES.map((fuel) => <button key={fuel} type="button" className={selectedFuel === fuel ? styles.selectedFuel : ""} onClick={() => setSelectedFuel(fuel)}>{FUEL_META[fuel].name}</button>)}
+            {FUEL_TYPES.map((fuel) => <button key={fuel} type="button" aria-pressed={selectedFuel === fuel} className={selectedFuel === fuel ? styles.selectedFuel : ""} onClick={() => setSelectedFuel(fuel)}>{FUEL_META[fuel].name}</button>)}
           </div>
           <label className={styles.fieldLabel}>Trip distance <span>km</span>
             <input type="number" min="0" step="1" value={distanceInput} onChange={(event) => setDistanceInput(event.target.value)} aria-label="Trip distance in kilometres"/>
@@ -299,6 +343,7 @@ export default function CostingPanel({ vehicles, trips, dark }: { vehicles: Flee
             <div><span className={styles.eyebrow}>ACTUAL DATA</span><h2>Log a refuel or charge</h2><p>Enter odometer distance, energy added and amount paid to calculate real mileage.</p></div>
           </div>
           <form className={styles.fillUpForm} onSubmit={saveFillUp}>
+            <p className="costing-fill-up-hint">Use distance travelled since the previous refill or charge, then enter the units added and receipt total.</p>
             <label className={`${styles.fieldLabel} ${styles.vehicleField}`}>Vehicle
               <select value={selectedVehicle?.id ?? ""} onChange={(event) => updateFillField("vehicleId", event.target.value)} disabled={!vehicles.length}>
                 {vehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.name} · {FUEL_META[vehicle.fuel].name}</option>)}
@@ -321,6 +366,7 @@ export default function CostingPanel({ vehicles, trips, dark }: { vehicles: Flee
             </div>
             <label className={styles.updateCheckbox}><input type="checkbox" checked={applyFillUp} onChange={(event) => setApplyFillUp(event.target.checked)}/><span>Use this measured price and mileage in {FUEL_META[fillUpFuel].name} estimates</span></label>
             <button className={styles.primaryButton} type="submit" disabled={!selectedVehicle || !fillDistance || !fillQuantity || !fillAmount}>Save fill-up <span>→</span></button>
+            {saveMessage&&<span className="costing-save-message" role="status" aria-live="polite">{saveMessage}</span>}
           </form>
         </section>
 
@@ -339,13 +385,13 @@ export default function CostingPanel({ vehicles, trips, dark }: { vehicles: Flee
 
       <section className={`${styles.panel} ${styles.tripTablePanel}`}>
         <div className={styles.panelHeading}>
-          <div><span className={styles.eyebrow}>TRIP ESTIMATES</span><h2>Fuel cost by trip</h2><p>{tripEstimates.length ? "Calculated using each vehicle’s fuel type and current costing assumptions." : "Add trip distances and vehicles to see estimates here."}</p></div>
-          <span className={styles.sampleTag}>Sample trip data</span>
+          <div><span className={styles.eyebrow}>TRIP ESTIMATES</span><h2>Fuel cost by trip</h2><p>{visibleTripEstimates.length ? `Showing ${visibleTripEstimates.length} trips calculated with current costing assumptions.` : "No trips match this period and powertrain. Adjust the filters above or add trip distances."}</p></div>
+          <span className={styles.sampleTag}>{visibleTripEstimates.length} shown</span>
         </div>
         <div className={styles.tableWrap}>
           <table className={styles.tripTable}>
-            <thead><tr><th>TRIP / VEHICLE</th><th>ROUTE</th><th>POWERTRAIN</th><th>DISTANCE</th><th>EST. ENERGY</th><th>COST / KM</th><th>EST. FUEL COST</th></tr></thead>
-            <tbody>{tripEstimates.map((trip) => <tr key={trip.id}>
+            <thead><tr>{sortButton("TRIP / VEHICLE","vehicle")}<th>ROUTE</th>{sortButton("POWERTRAIN","fuel")}{sortButton("DISTANCE","distanceKm")}<th>EST. ENERGY</th>{sortButton("COST / KM","costPerKm")}{sortButton("EST. FUEL COST","spend")}</tr></thead>
+            <tbody>{visibleTripEstimates.map((trip) => <tr key={trip.id}>
               <td><strong>{trip.id}</strong><small>{trip.vehicle}</small></td>
               <td>{trip.route}</td>
               <td><span className={`${styles.fuelTag} ${styles[FUEL_META[trip.fuel].color]}`}>{FUEL_META[trip.fuel].name}</span></td>
@@ -355,14 +401,14 @@ export default function CostingPanel({ vehicles, trips, dark }: { vehicles: Flee
               <td className={styles.tableAmount}>{formatMoney(trip.spend)}</td>
             </tr>)}</tbody>
           </table>
-          {!tripEstimates.length && <div className={styles.emptyState}>No trips with recorded distances are available to estimate.</div>}
+          {!visibleTripEstimates.length && <div className={styles.emptyState}><strong>No estimates to show</strong><span>Change the period or powertrain filter. Trips without a recorded distance are not priced.</span></div>}
         </div>
       </section>
 
       <section className={`${styles.panel} ${styles.fillUpHistory}`}>
         <div className={styles.panelHeading}>
           <div><span className={styles.eyebrow}>FUEL LOG</span><h2>Fill-up history</h2><p>Measured values from records entered in this browser.</p></div>
-          <span className={styles.sampleTag}>{fillUps.length} {fillUps.length === 1 ? "record" : "records"}</span>
+          <div className="costing-history-actions"><span className={styles.sampleTag}>{fillUps.length} {fillUps.length === 1 ? "record" : "records"}</span>{fillUps.length>0&&<button type="button" className="costing-export-button" onClick={exportFillUps}>Export history CSV</button>}</div>
         </div>
         {fillUps.length ? <div className={styles.tableWrap}>
           <table className={styles.tripTable}>
