@@ -368,3 +368,20 @@ body:has(.app-frame.theme-dark){background:#000!important}.app-frame.theme-dark,
   .topbar.floating-navbar,
   .floating-nav-link { transition-duration: .01ms; }
 }
+
+.dashboard-data-state {
+  min-height: 190px;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 7px;
+  padding: 18px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 10px;
+}
+.dashboard-data-state strong { color: var(--charcoal); font-size: 11px; }
+.dashboard-data-state span { max-width: 440px; color: var(--muted); line-height: 1.6; }
+.theme-dark .dashboard-data-state,
+.theme-dark .dashboard-data-state strong,
+.theme-dark .dashboard-data-state span { color: #fff; }

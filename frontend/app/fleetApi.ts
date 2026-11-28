@@ -37,6 +37,16 @@ export type AssignmentResponse = {
   routes: { vehicle_id: string; total_km: number }[];
 };
 
+export type FleetPerformanceMetric = "utilisation" | "trips";
+export type FleetPerformance = {
+  metric: FleetPerformanceMetric;
+  period: 7 | 30;
+  average: number;
+  change_percent: number | null;
+  data: { date: string; value: number }[];
+  healthy_range?: { min: number; max: number };
+};
+
 export async function backendRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
@@ -73,4 +83,8 @@ export async function getTrips() {
 
 export function getEngineStatus() {
   return backendRequest<{ status: "success"; engine: string }>("api/trip/engine");
+}
+
+export function getFleetPerformance(metric: FleetPerformanceMetric, period: 7 | 30) {
+  return backendRequest<FleetPerformance>(`api/dashboard/fleet-performance?metric=${metric}&period=${period}`);
 }
