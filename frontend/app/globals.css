@@ -156,3 +156,9 @@ body:has(.app-frame.theme-dark){background:#000!important}.app-frame.theme-dark,
   .printing-costing .costing-disclaimer{color:#444!important}
   .printing-costing button{display:none!important}
 }
+
+/* Keep the Wayfinder mark and icon tiles on the same white backing in both themes. */
+.app-frame :where(.brand-mark,.workspace-icon,.stat-icon,.vehicle-cell-icon,.vehicle-list-pin,.modal-icon,.vehicle-history-icon,.insight-glyph,.vehicle-pin:not(.pin-sos),.icon-button,.more-button){background:#fff!important;color:#247ba0!important;border:1px solid #247ba0!important;}
+.app-frame .brand-mark,.app-frame .workspace-icon{box-shadow:0 1px 5px #142f3a24;}
+.app-frame .insight-glyph.alert-glyph{background:#fff!important;color:#a94747!important;border-color:#a94747!important;}
+.app-frame .vehicle-pin.pin-sos{color:#fff!important;}
