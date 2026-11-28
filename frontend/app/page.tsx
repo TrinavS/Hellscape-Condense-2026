@@ -319,13 +319,6 @@ export default function Home() {
   };
 
   return <main className={`app-frame ${dark ? "theme-dark" : ""} ${section === "Costing" ? "printing-costing" : ""}`}>
-    <aside className="sidebar">
-      <a className="brand" href="#overview" onClick={e => {e.preventDefault(); navTo("Overview");}}><span className="brand-mark"><Icon name="route" size={21}/></span><span>wayfinder<span className="brand-period">.</span><small>FLEET INTELLIGENCE</small></span></a>
-      <div className="workspace-switch"><span className="workspace-icon">N</span><span><strong>Northstar Logistics</strong><small>Operations workspace</small></span><Icon name="down" size={15}/></div>
-      <nav className="primary-nav" aria-label="Main navigation">{nav.map((item, i) => <div key={item.label}>{item.group && <p className={`nav-group ${i ? "nav-group-later" : ""}`}>{item.group}</p>}<button className={`nav-link ${section === item.label ? "active" : ""}`} aria-current={section === item.label ? "page" : undefined} onClick={() => navTo(item.label)}><Icon name={item.icon}/><span>{item.label}</span>{item.label === "Live map" && <span className="live-dot"/>}{item.label === "Trips" && <span className="nav-count">3</span>}</button></div>)}</nav>
-      <div className="sidebar-bottom"><div className="plan-card"><div className="plan-head"><span>Fleet health</span><span className="health-indicator"/> </div><strong>Looking good</strong><p>All systems operational</p><div className="plan-meter"><span/></div><small>3 of 24 vehicles on the road</small></div><button className="profile-button" onClick={() => notify("Account settings are coming soon")}><Avatar initials="SC" tint="teal"/><span><strong>Sam Chen</strong><small>Fleet administrator</small></span><Icon name="more"/></button></div>
-    </aside>
-
     <section className="main-area">
       <header className={`topbar floating-navbar ${navbarVisible ? "navbar-visible" : "navbar-hidden"}`}>
         <a className="floating-brand" href="#overview" aria-label="Wayfinder overview" onClick={event => { event.preventDefault(); navTo("Overview"); }}><span className="brand-mark"><Icon name="route" size={19}/></span><span>wayfinder<span className="brand-period">.</span></span></a>

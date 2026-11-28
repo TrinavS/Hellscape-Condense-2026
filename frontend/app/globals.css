@@ -194,7 +194,7 @@ body:has(.app-frame.theme-dark){background:#000!important}.app-frame.theme-dark,
   padding: 0 13px 0 16px;
   border: 1px solid rgba(36, 123, 160, .18);
   border-radius: 999px;
-  background: rgba(243, 246, 245, .78);
+  background: rgba(190, 224, 240, .78);
   box-shadow: 0 14px 38px rgba(23, 50, 66, .12), inset 0 1px 0 rgba(255, 255, 255, .82);
   backdrop-filter: blur(22px) saturate(155%);
   -webkit-backdrop-filter: blur(22px) saturate(155%);
@@ -286,8 +286,8 @@ body:has(.app-frame.theme-dark){background:#000!important}.app-frame.theme-dark,
   -webkit-backdrop-filter: blur(16px) saturate(150%);
 }
 .app-frame:not(.theme-dark) .topbar.floating-navbar {
-  background: rgba(243, 246, 245, .78);
-  border-color: rgba(36, 123, 160, .2);
+  background: rgba(190, 224, 240, .78);
+  border-color: rgba(36, 123, 160, .26);
 }
 .app-frame:not(.theme-dark) .map-visual {
   background: rgba(255, 255, 255, .72) !important;
@@ -306,7 +306,6 @@ body:has(.app-frame.theme-dark){background:#000!important}.app-frame.theme-dark,
   backdrop-filter: blur(18px) saturate(145%);
   -webkit-backdrop-filter: blur(18px) saturate(145%);
 }
-.app-frame.theme-dark .topbar.floating-navbar,
 .app-frame.theme-dark .panel,
 .app-frame.theme-dark .stat-card,
 .app-frame.theme-dark .map-visual,
@@ -329,12 +328,23 @@ body:has(.app-frame.theme-dark){background:#000!important}.app-frame.theme-dark,
   backdrop-filter: blur(18px) saturate(145%);
   -webkit-backdrop-filter: blur(18px) saturate(145%);
 }
-.app-frame.theme-dark .floating-brand { color: #fff; }
-.app-frame.theme-dark .floating-brand .brand-period { color: #f3f6f5; }
-.app-frame.theme-dark .floating-nav-link { color: #f3f6f5; }
-.app-frame.theme-dark .floating-nav-link:hover { background: rgba(243, 246, 245, .12); }
-.app-frame.theme-dark .floating-nav-link.active { background: #f3f6f5; color: #247ba0; box-shadow: 0 5px 16px rgba(243, 246, 245, .12); }
-.app-frame.theme-dark .topbar.floating-navbar .icon-button:hover { background: rgba(243, 246, 245, .12); color: #fff; }
+.app-frame.theme-dark .topbar.floating-navbar {
+  background: rgba(190, 224, 240, .78) !important;
+  border-color: rgba(36, 123, 160, .34) !important;
+  color: #173746;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .2), inset 0 1px 0 rgba(255, 255, 255, .62);
+  backdrop-filter: blur(22px) saturate(155%);
+  -webkit-backdrop-filter: blur(22px) saturate(155%);
+}
+.app-frame.theme-dark .floating-brand,
+.app-frame.theme-dark .topbar.floating-navbar .connection,
+.app-frame.theme-dark .topbar.floating-navbar .icon-button,
+.app-frame.theme-dark .topbar.floating-navbar .top-user,
+.app-frame.theme-dark .floating-nav-link { color: #173746; }
+.app-frame.theme-dark .floating-brand .brand-period { color: #247ba0; }
+.app-frame.theme-dark .floating-nav-link:hover { background: rgba(36, 123, 160, .12); }
+.app-frame.theme-dark .floating-nav-link.active { background: #247ba0; color: #fff; box-shadow: 0 5px 16px rgba(36, 123, 160, .24); }
+.app-frame.theme-dark .topbar.floating-navbar .icon-button:hover { background: rgba(36, 123, 160, .12); color: #173746; }
 .app-frame.theme-dark :where(.modal-card input, .modal-card select, .role-select-label select, .member-row select) {
   background: rgba(0, 0, 0, .78) !important;
   border-color: rgba(36, 123, 160, .42) !important;
