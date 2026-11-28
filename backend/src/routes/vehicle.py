@@ -29,6 +29,7 @@ def add_vehicle():
 
     try:
         location = _location_from(data)
+        if not location: return {"status": "No location"}, 400
         dataset = Vehicle(
             vehicle_model=model,
             max_capacity=max_capacity,
