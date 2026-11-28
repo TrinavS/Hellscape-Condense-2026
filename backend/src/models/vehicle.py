@@ -40,8 +40,6 @@ class Vehicle(Document):
             "max_capacity": self.max_capacity,
             "status": self.status,
             "fuel_type": self.fuel_type,
-            "created_at": self.created_at.isoformat(),
-            "updated_at": self.updated_at.isoformat(),
         }
 
     def __str__(self):
