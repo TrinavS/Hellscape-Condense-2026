@@ -9,17 +9,28 @@
 #include "../delivery/Delivery.hpp"
 
 // std
+#include <memory>
+#include <utility>
 #include <unordered_map>
 
 namespace algo {
+    FleetManagement::FleetManagement(
+        CostCalculator calculator,
+        std::shared_ptr<const IRouteOptimizer> injectedRouteOptimizer,
+        std::size_t assignmentRounds)
+        : distanceCalculator{std::move(calculator)},
+          routeOptimizer{injectedRouteOptimizer
+              ? std::move(injectedRouteOptimizer)
+              : std::make_shared<RouteCal>(distanceCalculator)},
+          maxAssignmentRounds{assignmentRounds} {}
+
     types::FleetPlan FleetManagement::optimize(const std::vector<vehicle::Vehicle*>& vehicles, const std::vector<delivery::Delivery*>& deliveries) const {
 
         types::FleetPlan plan;
-        AssignmentCal assignmentOptimizer;
-        RouteCal routeCalculator;
+        AssignmentCal assignmentOptimizer({}, distanceCalculator, maxAssignmentRounds);
 
         // give deliveries to vehicles
-        plan.assignments = assignmentOptimizer.optimize(vehicles, deliveries);
+        plan = assignmentOptimizer.optimizePlan(vehicles, deliveries);
 
         // grouping assigned deliveries by vehicle
         std::unordered_map<int, std::vector<delivery::Delivery*>> vehicleDeliveries;
@@ -46,7 +57,7 @@ namespace algo {
 
             types::VehicleRoute route;
             route.vehicleId = vehicle->getId();
-            route.stops = routeCalculator.optimize(*vehicle, it->second);
+            route.stops = routeOptimizer->optimize(*vehicle, it->second);
 
             plan.routes.push_back(std::move(route));
         }

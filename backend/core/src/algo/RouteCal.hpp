@@ -1,9 +1,9 @@
 #pragma once
 
 #include <vector>
-#include "Assignment.hpp"
-
-#include "RouteStop.hpp"
+#include "IRouteOptimizer.hpp"
+#include "CostCalculator.hpp"
+#include <utility>
 
 // this is not a ROUTE FINDER
 // sab padh lo not a route finder
@@ -40,11 +40,17 @@ namespace vehicle {
 // kuch aisa replace kar sakte hai for future
 // ALNS (Adaptive Large Neighbourhood Search)
 namespace algo {
-    class RouteCal {
+    class RouteCal final : public IRouteOptimizer {
     public:
+        explicit RouteCal(CostCalculator calculator = CostCalculator{})
+            : distanceCalculator{std::move(calculator)} {}
+
         std::vector<RouteStop> optimize(
             const vehicle::Vehicle& vehicle,
             const std::vector<delivery::Delivery*>& deliveries
-        ) const;
+        ) const override;
+
+    private:
+        CostCalculator distanceCalculator;
     };
 }

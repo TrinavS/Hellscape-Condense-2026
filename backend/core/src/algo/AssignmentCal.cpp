@@ -1,96 +1,155 @@
 #include "AssignmentCal.hpp"
-#include "CostCalculator.hpp"
 
-// vehicle
 #include "../vehicle/Vehicle.hpp"
-
-// delivery
 #include "../delivery/Delivery.hpp"
 
-// std
-#include <vector>
-#include <cmath>
-#include <limits>
 #include <algorithm>
-
-
-// Basically we build a matrix here
-// uske baad Hungarian Algorithm use karte hai
-// rest no inference for this
-
-// made it take multiple orders therefore the entire implementation changed
+#include <limits>
+#include <numeric>
+#include <stdexcept>
+#include <utility>
 
 namespace algo {
-    std::vector<Assignment> AssignmentCal::optimize(const std::vector<vehicle::Vehicle*>& vehicles, const std::vector<delivery::Delivery*>& deliveries) const {
+    namespace {
+        constexpr double INFEASIBLE_COST = 1.0e15;
+        constexpr double UNASSIGNED_PENALTY = 1.0e9;
+    }
 
-        std::vector<Assignment> assignments;
+    AssignmentCal::AssignmentCal(
+        std::shared_ptr<const IAssignmentSolver> assignmentSolver,
+        CostCalculator calculator,
+        std::size_t assignmentMaxRounds)
+        : solver{assignmentSolver ? std::move(assignmentSolver)
+                                  : std::make_shared<LapjvAssignmentSolver>()},
+          distanceCalculator{std::move(calculator)},
+          maxRounds{assignmentMaxRounds} {}
 
-        if (vehicles.empty() || deliveries.empty()) return assignments;
+    std::vector<Assignment> AssignmentCal::optimize(
+        const std::vector<vehicle::Vehicle*>& vehicles,
+        const std::vector<delivery::Delivery*>& deliveries) const {
+        return optimizePlan(vehicles, deliveries).assignments;
+    }
 
-        CostCalculator calculator;
+    types::FleetPlan AssignmentCal::optimizePlan(
+        const std::vector<vehicle::Vehicle*>& vehicles,
+        const std::vector<delivery::Delivery*>& deliveries) const {
+        types::FleetPlan result;
+        std::vector<std::size_t> remaining;
+        remaining.reserve(deliveries.size());
+        for (std::size_t i = 0; i < deliveries.size(); ++i)
+            if (deliveries[i]) remaining.push_back(i);
 
-        std::vector<double> currentLoad;
-        currentLoad.reserve(vehicles.size());
+        // Preserve the existing heavy-first behavior for the greedy baseline.
+        std::stable_sort(remaining.begin(), remaining.end(), [&](std::size_t lhs, std::size_t rhs) {
+            return deliveries[lhs]->getWeight() > deliveries[rhs]->getWeight();
+        });
 
-        for (auto* vehicle : vehicles) {
-            currentLoad.push_back(
-                vehicle ? vehicle->getCapacity() : 0.0
-            );
-        }
-
-        std::vector<int> order;
-
-        for (int i = 0; i < static_cast<int>(deliveries.size()); i++) {
-            if (deliveries[i])
-                order.push_back(i);
-        }
-
-        // Assign heavier deliveries first
-        std::sort(order.begin(), order.end(),
-            [&](int a, int b) {
-                return deliveries[a]->getWeight() >
-                    deliveries[b]->getWeight();
+        std::vector<double> currentLoad(vehicles.size(), 0.0);
+        std::vector<CostCalculator::PreparedPosition> vehiclePositions;
+        vehiclePositions.reserve(vehicles.size());
+        for (std::size_t i = 0; i < vehicles.size(); ++i) {
+            if (vehicles[i]) {
+                currentLoad[i] = vehicles[i]->getCapacity();
+                vehiclePositions.push_back(distanceCalculator.prepare(vehicles[i]->getPosition()));
+            } else {
+                vehiclePositions.push_back(distanceCalculator.prepare(types::Position{0.0, 0.0}));
             }
-        );
+        }
+        std::vector<CostCalculator::PreparedPosition> pickups;
+        pickups.reserve(deliveries.size());
+        for (const auto* delivery : deliveries) {
+            pickups.push_back(delivery
+                ? distanceCalculator.prepare(delivery->getPickup())
+                : distanceCalculator.prepare(types::Position{0.0, 0.0}));
+        }
 
-        for (int deliveryIndex : order) {
+        // Cache the dense delivery-by-candidate pickup distances once. Capacity
+        // changes between rounds, but GPS distances do not.
+        if (!vehicles.empty() && deliveries.size() >
+            std::numeric_limits<std::size_t>::max() / vehicles.size())
+            throw std::length_error("delivery-by-vehicle cost matrix is too large");
+        std::vector<double> pickupDistances(deliveries.size() * vehicles.size(), INFEASIBLE_COST);
+        for (std::size_t deliveryIndex = 0; deliveryIndex < deliveries.size(); ++deliveryIndex) {
+            if (!deliveries[deliveryIndex]) continue;
+            for (std::size_t vehicleIndex = 0; vehicleIndex < vehicles.size(); ++vehicleIndex) {
+                const auto* vehicle = vehicles[vehicleIndex];
+                if (!vehicle || vehicle->getStatus() != types::Status::AVAILABLE) continue;
+                pickupDistances[deliveryIndex * vehicles.size() + vehicleIndex] =
+                    distanceCalculator.calculateDistance(vehiclePositions[vehicleIndex], pickups[deliveryIndex]);
+            }
+        }
 
-            auto* delivery = deliveries[deliveryIndex];
+        // A vehicle may receive multiple deliveries. Each optimal round is a
+        // one-to-one assignment; loads are updated and the remaining requests
+        // are solved again. This costs more than greedy per round but minimizes
+        // pickup distance for each round while respecting accumulated capacity.
+        std::size_t rounds = 0;
+        while (!remaining.empty() && !vehicles.empty() && rounds < maxRounds) {
+            ++rounds;
+            const std::size_t rowCount = remaining.size();
+            const std::size_t columnCount = vehicles.size();
+            std::vector<double> costs(rowCount * columnCount, INFEASIBLE_COST);
 
-            double minCost = std::numeric_limits<double>::infinity();
-            int bestVehicle = -1;
-
-            for (int i = 0; i < static_cast<int>(vehicles.size()); i++) {
-
-                auto* vehicle = vehicles[i];
-
-                if (!vehicle ||
-                    vehicle->getStatus() != types::Status::AVAILABLE)
-                    continue;
-
-                if (currentLoad[i] + delivery->getWeight()
-                    > vehicle->getMaxCapacity()) 
-                    continue;
-
-                double distance = calculator.calculateDistance(
-                    vehicle->getPosition(),
-                    delivery->getPickup()
-                );
-
-                if (distance < minCost) {
-                    minCost = distance;
-                    bestVehicle = i;
+            for (std::size_t row = 0; row < rowCount; ++row) {
+                const auto deliveryIndex = remaining[row];
+                const auto* delivery = deliveries[deliveryIndex];
+                for (std::size_t column = 0; column < columnCount; ++column) {
+                    const auto* vehicle = vehicles[column];
+                    if (!vehicle || vehicle->getStatus() != types::Status::AVAILABLE) continue;
+                    if (currentLoad[column] + delivery->getWeight() > vehicle->getMaxCapacity()) continue;
+                    costs[row * columnCount + column] =
+                        pickupDistances[deliveryIndex * columnCount + column];
                 }
             }
 
-            if (bestVehicle == -1) continue;
+            const auto selectedColumns = solver->solve(
+                costs, rowCount, columnCount, UNASSIGNED_PENALTY);
+            std::vector<bool> assigned(rowCount, false);
+            std::size_t assignedCount = 0;
+            for (std::size_t row = 0; row < selectedColumns.size(); ++row) {
+                const int selected = selectedColumns[row];
+                if (selected < 0 || static_cast<std::size_t>(selected) >= columnCount) continue;
+                const std::size_t column = static_cast<std::size_t>(selected);
+                const auto* vehicle = vehicles[column];
+                const auto* delivery = deliveries[remaining[row]];
+                if (!vehicle || costs[row * columnCount + column] >= UNASSIGNED_PENALTY) continue;
 
-            assignments.emplace_back(
-                vehicles[bestVehicle]->getId(),
-                delivery->getDeliveryId()
-            );
-            currentLoad[bestVehicle] += delivery->getWeight();
+                result.assignments.emplace_back(vehicle->getId(), delivery->getDeliveryId());
+                currentLoad[column] += delivery->getWeight();
+                assigned[row] = true;
+                ++assignedCount;
+            }
+            if (assignedCount == 0) break;
+
+            std::vector<std::size_t> nextRound;
+            nextRound.reserve(rowCount - assignedCount);
+            for (std::size_t row = 0; row < rowCount; ++row)
+                if (!assigned[row]) nextRound.push_back(remaining[row]);
+            remaining.swap(nextRound);
         }
-        return assignments;
+
+        for (const auto deliveryIndex : remaining) {
+            const auto* delivery = deliveries[deliveryIndex];
+            bool anyAvailableVehicle = false;
+            bool anyCapacity = false;
+            for (std::size_t i = 0; i < vehicles.size(); ++i) {
+                const auto* vehicle = vehicles[i];
+                if (!vehicle || vehicle->getStatus() != types::Status::AVAILABLE) continue;
+                anyAvailableVehicle = true;
+                if (currentLoad[i] + delivery->getWeight() <= vehicle->getMaxCapacity()) {
+                    anyCapacity = true;
+                    break;
+                }
+            }
+            const char* reason = !anyAvailableVehicle
+                ? "NO_VEHICLE_IN_RANGE"
+                : !anyCapacity
+                    ? "CAPACITY"
+                    : rounds >= maxRounds
+                        ? "MAX_ROUNDS"
+                        : "NO_FEASIBLE_ASSIGNMENT";
+            result.unassigned.push_back({delivery->getDeliveryId(), reason});
+        }
+        return result;
     }
 }

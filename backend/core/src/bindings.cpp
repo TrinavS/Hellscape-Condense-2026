@@ -1,8 +1,11 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
+#include <limits>
+#include <stdexcept>
 
 #include "algo/FleetManagement.hpp"
 #include "algo/Assignment.hpp"
+#include "algo/AssignmentSolver.hpp"
 #include "algo/RouteStop.hpp"
 
 #include "vehicle/Vehicle.hpp"
@@ -113,10 +116,41 @@ PYBIND11_MODULE(fleet_engine, m) {
     // FleetPlan
     py::class_<types::FleetPlan>(m, "FleetPlan")
         .def_readonly("assignments", &types::FleetPlan::assignments)
-        .def_readonly("routes", &types::FleetPlan::routes);
+        .def_readonly("routes", &types::FleetPlan::routes)
+        .def_readonly("unassigned", &types::FleetPlan::unassigned);
+
+    py::class_<types::UnassignedDelivery>(m, "UnassignedDelivery")
+        .def_readonly("delivery_id", &types::UnassignedDelivery::deliveryId)
+        .def_readonly("reason", &types::UnassignedDelivery::reason);
 
     // FleetManagement
     py::class_<algo::FleetManagement>(m, "FleetManagement")
         .def(py::init<>())
-        .def("optimize", &algo::FleetManagement::optimize);
+        .def(py::init([](std::size_t maxAssignmentRounds) {
+            return algo::FleetManagement(
+                algo::CostCalculator{}, {}, maxAssignmentRounds);
+        }), py::arg("max_assignment_rounds"))
+        .def("optimize", &algo::FleetManagement::optimize,
+             py::call_guard<py::gil_scoped_release>());
+
+    // Additive test hook for comparing the native rectangular solver against
+    // reference linear-assignment implementations from Python.
+    m.def("solve_assignment_matrix",
+        [](const std::vector<std::vector<double>>& matrix, double unassignedPenalty) {
+            const std::size_t rows = matrix.size();
+            const std::size_t columns = rows == 0 ? 0 : matrix.front().size();
+            if (rows != 0 && columns > std::numeric_limits<std::size_t>::max() / rows)
+                throw std::invalid_argument("assignment cost matrix dimensions overflow");
+            std::vector<double> flattened;
+            flattened.reserve(rows * columns);
+            for (const auto& row : matrix) {
+                if (row.size() != columns)
+                    throw std::invalid_argument("assignment cost matrix must be rectangular");
+                flattened.insert(flattened.end(), row.begin(), row.end());
+            }
+            return algo::LapjvAssignmentSolver{}.solve(
+                flattened, rows, columns, unassignedPenalty);
+        },
+        py::arg("cost_matrix"),
+        py::arg("unassigned_penalty") = 1.0e9);
 }

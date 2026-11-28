@@ -1,40 +1,42 @@
-// This uses straight line GPS and not like the roads one
-// this is basically a distance calculator along with basic checks
-// JAI SMP
-// Haversine formula is used here
-// this is basic implemntation
-// isko update marna hai yaad rakhna
-
 #include "CostCalculator.hpp"
-#include <cmath>
-#include <limits>
 
-namespace algo
-{
-    double CostCalculator::calculateDistance(const types::Position& from, const types::Position& to) const {
-        constexpr double EARTH_RADIUS = 6371.0;
+#include <algorithm>
+#include <cmath>
+
+namespace algo {
+    namespace {
+        constexpr double EARTH_RADIUS_KM = 6371.0;
         constexpr double PI = 3.14159265358979323846;
 
-        auto toRadians = [](double degrees)
-        {
-            return degrees * PI / 180.0;
-        };
+        double haversine(const CostCalculator::PreparedPosition& from,
+                         const CostCalculator::PreparedPosition& to) {
+            const double dLat = to.latitudeRadians - from.latitudeRadians;
+            const double dLon = to.longitudeRadians - from.longitudeRadians;
+            const double sinLat = std::sin(dLat * 0.5);
+            const double sinLon = std::sin(dLon * 0.5);
+            const double a = sinLat * sinLat +
+                from.cosineLatitude * to.cosineLatitude * sinLon * sinLon;
+            const double boundedA = std::clamp(a, 0.0, 1.0);
+            return EARTH_RADIUS_KM * 2.0 *
+                std::atan2(std::sqrt(boundedA), std::sqrt(1.0 - boundedA));
+        }
+    }
 
-        double lat1 = toRadians(from.getLatitude());
-        double lon1 = toRadians(from.getLongitude());
+    CostCalculator::PreparedPosition CostCalculator::prepare(
+        const types::Position& position) const {
+        const double latitude = position.getLatitude() * PI / 180.0;
+        const double longitude = position.getLongitude() * PI / 180.0;
+        return {position, latitude, longitude, std::cos(latitude)};
+    }
 
-        double lat2 = toRadians(to.getLatitude());
-        double lon2 = toRadians(to.getLongitude());
+    double CostCalculator::calculateDistance(
+        const PreparedPosition& from, const PreparedPosition& to) const {
+        if (distanceHook) return distanceHook(from.original, to.original);
+        return haversine(from, to);
+    }
 
-        double dLat = lat2 - lat1;
-        double dLon = lon2 - lon1;
-
-        double a = std::pow(std::sin(dLat / 2), 2) +
-                   std::cos(lat1) * std::cos(lat2) *
-                   std::pow(std::sin(dLon / 2), 2);
-
-        double c = 2 * std::atan2(std::sqrt(a), std::sqrt(1 - a));
-        double distance = EARTH_RADIUS * c;
-        return distance;
+    double CostCalculator::calculateDistance(
+        const types::Position& from, const types::Position& to) const {
+        return calculateDistance(prepare(from), prepare(to));
     }
 }
