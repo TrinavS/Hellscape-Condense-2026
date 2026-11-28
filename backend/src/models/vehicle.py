@@ -42,13 +42,23 @@ class Vehicle(Document):
         return super().save(*args, **kwargs)
 
     def to_dict(self):
+        loc = self.location
+        loc_out = None
+        if loc:
+            if isinstance(loc, dict):
+                coords = loc.get("coordinates")
+            else:  # a bare [lon, lat] list or tuple, if you assigned one directly
+                coords = loc
+            if coords and len(coords) == 2:
+                lon, lat = coords
+                loc_out = {"lat": lat, "lon": lon}
         return {
             "vehicle_id": str(self.vehicle_id),
             "vehicle_model": self.vehicle_model,
             "max_capacity": self.max_capacity,
             "status": self.status,
             "fuel_type": self.fuel_type,
-            "location": self.location.to_mongo() if self.location else None,
+            "location": loc_out,
             "current_load": self.current_load,
             "free_capacity": self.free_capacity,
             "created_at": self.created_at.isoformat() if self.created_at else None,
