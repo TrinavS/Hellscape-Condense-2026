@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Wayfinder Network Lab · Mumbai / Pune / Nashik</title>
+    <meta
+      name="description"
+      content="Synthetic routing graphs for Mumbai, Pune and Nashik with lat/lng nodes, named routes and a WYFN binary export."
+    />
+    <link rel="stylesheet" href="/static/network.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none">
+              <circle cx="7" cy="8" r="2.6" />
+              <circle cx="25" cy="7" r="2.6" />
+              <circle cx="16" cy="17" r="2.6" />
+              <circle cx="8" cy="25" r="2.6" />
+              <circle cx="25" cy="24" r="2.6" />
+              <path d="M7 8l9 9 9-10M16 17l-8 8M16 17l9 7" />
+            </svg>
+          </span>
+          <div class="brand-copy">
+            <div class="brand-title">
+              Wayfinder <span>Network Lab</span>
+            </div>
+            <div class="brand-sub">
+              Synthetic road graphs · Mumbai / Pune / Nashik · WGS84
+            </div>
+          </div>
+          <span class="badge badge-synthetic">SYNTHETIC</span>
+        </div>
+
+        <div class="top-actions">
+          <label class="seed-control" title="Deterministic generator seed">
+            <span>Seed</span>
+            <input id="seed-input" type="number" min="0" step="1" />
+          </label>
+          <button id="regenerate" class="button button-primary" type="button">
+            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path d="M16.2 8.4A6.5 6.5 0 1 0 16 12" />
+              <path d="M16.5 4.2v4.5H12" />
+            </svg>
+            Regenerate
+          </button>
+          <div class="download-group">
+            <button id="download-bin" class="button" type="button">
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M10 3v9m0 0 3.4-3.4M10 12 6.6 8.6M4 14.5v1.2A1.3 1.3 0 0 0 5.3 17h9.4a1.3 1.3 0 0 0 1.3-1.3v-1.2" />
+              </svg>
+              .bin
+            </button>
+            <button id="download-json" class="button button-quiet" type="button">
+              JSON
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <section class="map-card" aria-label="Interactive city network map">
+          <div id="map-shell" class="map-shell">
+            <canvas id="map"></canvas>
+
+            <div class="map-overlay map-top-left">
+              <div id="city-chips" class="city-chips" role="group" aria-label="City filter"></div>
+              <div class="layer-row" role="group" aria-label="Map layers">
+                <label class="layer-toggle">
+                  <input id="layer-local" type="checkbox" checked />
+                  <span>Local</span>
+                </label>
+                <label class="layer-toggle">
+                  <input id="layer-arterial" type="checkbox" checked />
+                  <span>Arterial</span>
+                </label>
+                <label class="layer-toggle">
+                  <input id="layer-highway" type="checkbox" checked />
+                  <span>Highway</span>
+                </label>
+                <label class="layer-toggle">
+                  <input id="layer-nodes" type="checkbox" checked />
+                  <span>Nodes</span>
+                </label>
+                <label class="layer-toggle">
+                  <input id="layer-labels" type="checkbox" checked />
+                  <span>Labels</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="map-overlay map-top-right">
+              <button id="zoom-in" class="icon-button" type="button" title="Zoom in" aria-label="Zoom in">+</button>
+              <button id="zoom-out" class="icon-button" type="button" title="Zoom out" aria-label="Zoom out">−</button>
+              <button id="fit-view" class="icon-button icon-button-wide" type="button" title="Fit view" aria-label="Fit view">Fit</button>
+            </div>
+
+            <div class="map-overlay map-bottom-left">
+              <div class="legend">
+                <span><i class="dot dot-mumbai"></i>Mumbai</span>
+                <span><i class="dot dot-pune"></i>Pune</span>
+                <span><i class="dot dot-nashik"></i>Nashik</span>
+                <span><i class="line line-local"></i>Local</span>
+                <span><i class="line line-arterial"></i>Arterial</span>
+                <span><i class="line line-highway"></i>Highway</span>
+                <span><i class="line line-expressway"></i>Expressway</span>
+              </div>
+            </div>
+
+            <div id="map-hint" class="map-hint">
+              Drag to pan · scroll to zoom · click a node to inspect · click two nodes to route
+            </div>
+
+            <div id="tooltip" class="tooltip" hidden></div>
+            <div id="status" class="status-toast" role="status" aria-live="polite"></div>
+          </div>
+        </section>
+
+        <aside class="sidebar">
+          <section class="panel">
+            <div class="panel-heading">
+              <div>
+                <h2>Network overview</h2>
+                <p id="overview-sub">All three cities plus inter-city corridors</p>
+              </div>
+              <span id="validation" class="badge">checking…</span>
+            </div>
+            <div class="stat-grid">
+              <div class="stat">
+                <span>Nodes</span>
+                <strong id="stat-nodes">—</strong>
+              </div>
+              <div class="stat">
+                <span>Edges</span>
+                <strong id="stat-edges">—</strong>
+              </div>
+              <div class="stat">
+                <span>Road length</span>
+                <strong id="stat-km">—</strong>
+              </div>
+              <div class="stat">
+                <span>Avg degree</span>
+                <strong id="stat-degree">—</strong>
+              </div>
+              <div class="stat">
+                <span>Named routes</span>
+                <strong id="stat-routes">—</strong>
+              </div>
+              <div class="stat">
+                <span>Components</span>
+                <strong id="stat-components">—</strong>
+              </div>
+            </div>
+            <div id="city-breakdown" class="city-breakdown"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-heading">
+              <div>
+                <h2>Node inspector</h2>
+                <p>Exact latitude / longitude and local connectivity</p>
+              </div>
+            </div>
+            <div id="inspector" class="inspector">
+              <p class="empty">Click any node on the map to inspect it.</p>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-heading">
+              <div>
+                <h2>Route preview</h2>
+                <p>Frontend Dijkstra check against the same graph</p>
+              </div>
+              <select id="path-mode" class="select" aria-label="Route weighting">
+                <option value="distance">Shortest distance</option>
+                <option value="time">Fastest time</option>
+              </select>
+            </div>
+            <div id="planner" class="planner">
+              <p class="empty">Click a start node, then a destination node.</p>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-heading">
+              <div>
+                <h2>Named routes</h2>
+                <p>Corridors tagged in both JSON and the binary</p>
+              </div>
+              <span id="route-count" class="count-pill">—</span>
+            </div>
+            <div id="route-list" class="route-list"></div>
+          </section>
+
+          <section class="panel panel-format">
+            <div class="panel-heading">
+              <div>
+                <h2>Binary export</h2>
+                <p>Little-endian WYFN v1 · directed CSR arcs</p>
+              </div>
+            </div>
+            <div class="file-row">
+              <div>
+                <strong>network.bin</strong>
+                <span id="bin-size">—</span>
+              </div>
+              <button id="download-bin-2" class="button button-small" type="button">Download</button>
+            </div>
+            <div class="file-row">
+              <div>
+                <strong>network.json</strong>
+                <span id="json-size">—</span>
+              </div>
+              <button id="download-json-2" class="button button-small button-quiet" type="button">Download</button>
+            </div>
+            <div class="format-note">
+              <span>Header 64 B</span><span>City 48 B</span><span>Route 40 B</span>
+              <span>Node 32 B</span><span>Arc 20 B</span>
+            </div>
+            <button id="copy-seed" class="button button-quiet button-full" type="button">
+              Copy seed &amp; coordinates note
+            </button>
+          </section>
+        </aside>
+      </main>
+    </div>
+
+    <script type="module" src="/static/network-ui.js"></script>
+  </body>
+</html>
