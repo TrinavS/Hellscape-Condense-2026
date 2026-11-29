@@ -100,8 +100,8 @@ const nav: { label: Section; icon: string; group?: string }[] = [
 const roleSections: Record<UserRole, Section[]> = {
   ADMIN: ["Overview", "Live map", "Vehicles", "Drivers", "Trips", "Costing", "RBAC"],
   MANAGER: ["Overview", "Live map", "Vehicles", "Drivers", "Trips", "Costing"],
-  ACCOUNTANT: ["Overview", "Live map", "Vehicles", "Drivers", "Trips", "Costing"],
-  HR: ["Overview", "Live map", "Vehicles", "Drivers", "Trips", "Costing"],
+  ACCOUNTANT: ["Overview", "Costing"],
+  HR: ["Overview", "Drivers"],
 };
 const roleDescriptions: Record<UserRole, string> = {
   ADMIN: "Full workspace access, including creating staff accounts.",
