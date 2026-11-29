@@ -39,7 +39,8 @@ FROM python:${PYTHON_VERSION}-slim-bookworm AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    FLEET_ENGINE_PATH=/app/backend/core/build
+    FLEET_ENGINE_PATH=/app/backend/core/build \
+    KAFKA_AUTO_OFFSET_RESET=latest
 
 WORKDIR /app
 
@@ -65,4 +66,4 @@ EXPOSE 8020
 HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 \
   CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.getenv('PORT', '8020') + '/api/test', timeout=3)"
 
-CMD exec gunicorn --bind 0.0.0.0:${PORT:-8020} --workers 2 --threads 4 --timeout 120 --worker-class gthread backend.__main__:app
+CMD exec gunicorn --bind 0.0.0.0:${PORT:-8020} --workers 1 --threads 2 --timeout 120 --worker-class gthread backend.__main__:app

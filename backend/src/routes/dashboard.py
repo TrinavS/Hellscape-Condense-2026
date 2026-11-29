@@ -81,11 +81,14 @@ def _calculate_performance(metric, period, now):
 
     total_vehicles = Vehicle.objects.count()
 
+    # Only the requested window is needed, and trip route geometry is never used
+    # here, so project it out to keep per-request memory bounded.
     trips = list(Trip.objects(
         status__in=["ONGOING", "COMPLETED"],
         started_at__ne=None,
+        started_at__gte=previous_start,
         started_at__lt=now
-    ))
+    ).only("vehicle_id", "started_at", "completed_at"))
 
     def calculate(start, days):
         values = []
@@ -257,7 +260,7 @@ def overview_insights():
 
     active_vehicle_ids = {
         str(trip.vehicle_id)
-        for trip in Trip.objects(status="ONGOING", started_at__ne=None)
+        for trip in Trip.objects(status="ONGOING", started_at__ne=None).only("vehicle_id")
     }
     for vehicle in vehicles:
         vehicle_id = str(vehicle.vehicle_id)
@@ -329,7 +332,9 @@ def overview_insights():
             dt.datetime.fromisoformat(driver_summary["updated_at"]) if driver_summary["updated_at"] else now,
         )
 
-    for dispatch in DispatchRequest.objects(status="BLOCKED"):
+    for dispatch in DispatchRequest.objects(status="BLOCKED").only(
+        "request_id", "priority", "reason", "created_at", "updated_at"
+    ):
         urgent = str(dispatch.priority or "").upper() == "URGENT"
         add_alert(
             f"dispatch-{dispatch.request_id}", "BLOCKED_DISPATCH",
@@ -338,7 +343,9 @@ def overview_insights():
             dispatch.updated_at or dispatch.created_at,
         )
 
-    for record in Maintenance.objects(status="IN_PROGRESS"):
+    for record in Maintenance.objects(status="IN_PROGRESS").only(
+        "maintenance_id", "vehicle_id", "maintenance_type", "created_at", "updated_at"
+    ):
         vehicle = next((item for item in vehicles if str(item.vehicle_id) == str(record.vehicle_id)), None)
         vehicle_name = vehicle_label(vehicle) if vehicle else str(record.vehicle_id)
         add_alert(

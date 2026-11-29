@@ -58,7 +58,7 @@ Supported event types are:
 - `vehicle.telemetry`: registered vehicle ID, location, moving/speed fields, status, and optional trip lifecycle update.
 - `dispatch.request`: request ID, load, pickup/drop-off place names or coordinates, and priority.
 
-See [backend/TELEMETRY_FORMAT.md](backend/TELEMETRY_FORMAT.md) for full payloads. The consumer is started by the backend entry point when broker and topic settings are present. It reads every partition directly without joining a consumer group, so no group ACL is needed; offsets are not committed, so each start replays from `KAFKA_AUTO_OFFSET_RESET` (earliest by default) and each running instance sees all partitions. Keep API keys, broker credentials, and database credentials out of source control.
+See [backend/TELEMETRY_FORMAT.md](backend/TELEMETRY_FORMAT.md) for full payloads. A single consumer thread starts inside the backend process when broker and topic settings are present (disable it with `KAFKA_CONSUMER_ENABLED=0`). It reads every partition directly without joining a consumer group, so no group ACL is needed; offsets are not committed, so each start resumes from `KAFKA_AUTO_OFFSET_RESET` (`latest` by default) and each running instance sees all partitions. Fetch buffers are capped and polls are limited to 100 records to keep memory bounded. Keep API keys, broker credentials, and database credentials out of source control.
 
 ## Run the backend
 
@@ -69,7 +69,9 @@ python -m pip install -r requirements.txt
 python -m backend
 ```
 
-The backend listens on port `6050`. MongoDB and `JWT_SECRET_KEY` must be configured. The C++ optimizer must be importable from `backend/core/build` or the path selected by `FLEET_ENGINE_PATH`.
+The backend listens on port `6050` by default (`PORT` overrides it). MongoDB and `JWT_SECRET_KEY` must be configured. The C++ optimizer must be importable from `backend/core/build` or the path selected by `FLEET_ENGINE_PATH`.
+
+The Docker image runs gunicorn with one worker and two threads; that same worker also hosts the Kafka consumer thread. Keep the worker count at one: a group-less consumer in each worker would process every message more than once. Set `MEMORY_LOG_INTERVAL_SECONDS` (for example `60`) to log container RSS when diagnosing memory pressure.
 
 ### Manual and automatic dispatch
 

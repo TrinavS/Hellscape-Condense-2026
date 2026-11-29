@@ -284,7 +284,7 @@ def _driver_summary(driver, session: DriverFatigue | None, now: datetime) -> dic
 
 def get_fatigue_summary() -> dict:
     now = _now()
-    drivers = list(Driver.objects.order_by("name"))
+    drivers = list(Driver.objects.order_by("name").only("driver_id", "name", "status"))
     summaries = []
     for driver in drivers:
         session = DriverFatigue.objects(driver_id=driver.driver_id).order_by("-shift_started_at").first()
