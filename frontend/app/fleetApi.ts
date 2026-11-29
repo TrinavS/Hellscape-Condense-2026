@@ -152,7 +152,8 @@ export async function backendRequest<T>(path: string, init: RequestInit = {}): P
   if (!response.ok || (payload.status && payload.status !== "success")) {
     const reasons = payload.unassigned?.map(item => item.reason).filter((reason): reason is string => Boolean(reason));
     const detail = reasons?.length ? ` (${[...new Set(reasons)].join(", ")})` : "";
-    throw new Error(`${payload.message || payload.status || `Backend request failed (${response.status}).`}${detail}`);
+    const method = (init.method || "GET").toUpperCase();
+    throw new Error(`${payload.message || payload.status || `${method} ${path} failed (${response.status}).`}${detail}`);
   }
   return payload as T;
 }
@@ -213,7 +214,7 @@ export async function addMaintenanceRecord(input: { vehicle_id: string; maintena
 }
 
 export async function updateMaintenanceStatus(id: string, status: MaintenanceRecord["status"]) {
-  return backendRequest<{ status: "success" }>(`api/maintainance/${encodeURIComponent(id)}/status`, { method: "PATCH", body: JSON.stringify({ status }) });
+  return backendRequest<{ status: "success" }>(`api/maintainance/${encodeURIComponent(id)}/status`, { method: "POST", body: JSON.stringify({ status }) });
 }
 
 export async function deleteVehicle(vehicleId: string) {

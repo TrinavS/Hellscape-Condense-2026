@@ -90,7 +90,7 @@ def add_maintenance():
         }, 500
 
 
-@maintenance_bp.patch("/<maintenance_id>/status")
+@maintenance_bp.route("/<maintenance_id>/status", methods=["PATCH", "POST"])
 @role_required("ADMIN", "MANAGER", "HR")
 def update_maintenance_status(maintenance_id):
     data = request.get_json(silent=True) or {}
