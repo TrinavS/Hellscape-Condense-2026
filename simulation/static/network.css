@@ -1287,3 +1287,405 @@ button {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* Live map tiles and fleet simulation UI */
+.map-tiles {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #dfe9e8;
+}
+
+.map-tile {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  pointer-events: none;
+  user-select: none;
+  will-change: transform;
+}
+
+#map {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background: transparent;
+}
+
+.badge-live {
+  color: #07577a;
+  border-color: rgba(36, 123, 160, 0.35);
+  background: rgba(239, 249, 252, 0.92);
+}
+
+.simulation-clock,
+.sim-speed-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: rgba(15, 32, 53, 0.74);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.simulation-clock strong {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+.clock-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--teal);
+  box-shadow: 0 0 10px rgba(45, 212, 191, 0.75);
+}
+
+.sim-speed-control select {
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.sim-speed-control option {
+  color: #101b26;
+}
+
+.top-actions > .button {
+  white-space: nowrap;
+}
+
+.layer-row .layer-toggle {
+  color: #f3f6f5;
+}
+
+.map-bottom-left {
+  bottom: 12px;
+}
+
+.legend {
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  border-radius: 10px;
+  background: rgba(8, 18, 32, 0.84);
+  backdrop-filter: blur(12px);
+}
+
+.truck-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #247ba0;
+}
+
+.truck-delayed {
+  background: #f59e0b;
+}
+
+.line-live-route {
+  height: 3px;
+  background: #35afa0;
+}
+
+.map-attribution {
+  position: absolute;
+  z-index: 4;
+  right: 8px;
+  bottom: 8px;
+  padding: 4px 7px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #263746;
+  font-size: 10px;
+  line-height: 1.2;
+}
+
+.map-attribution a {
+  color: #263746;
+  text-decoration: underline;
+}
+
+.fleet-city-breakdown {
+  margin-top: 10px;
+}
+
+.fleet-list {
+  display: grid;
+  gap: 6px;
+  max-height: 330px;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.25) transparent;
+}
+
+.fleet-row {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 9px 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(6, 13, 24, 0.48);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.fleet-row:hover,
+.fleet-row.selected {
+  border-color: rgba(45, 212, 191, 0.48);
+  background: rgba(36, 123, 160, 0.16);
+}
+
+.fleet-row-status {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #247ba0;
+  box-shadow: 0 0 8px rgba(36, 123, 160, 0.7);
+}
+
+.fleet-row-status.delayed,
+.status-chip.delayed {
+  background: #f59e0b;
+  color: #1c1608;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.55);
+}
+
+.fleet-row-main,
+.fleet-row-meta {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.fleet-row-main strong {
+  font-size: 10px;
+}
+
+.fleet-row-main small,
+.fleet-row-meta small {
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fleet-row-meta {
+  justify-items: end;
+}
+
+.fleet-row-meta b {
+  color: var(--text);
+  font-size: 9px;
+}
+
+.fleet-progress,
+.selected-truck-progress {
+  display: block;
+  width: 100%;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: rgba(148, 163, 184, 0.15);
+}
+
+.fleet-progress i,
+.selected-truck-progress i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #247ba0, #35afa0);
+}
+
+.selected-truck {
+  display: grid;
+  gap: 11px;
+}
+
+.selected-truck-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.selected-truck-heading strong {
+  color: var(--text);
+  font-size: 12px;
+}
+
+.status-chip {
+  margin-left: auto;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: rgba(36, 123, 160, 0.22);
+  color: #8dd6ec;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+
+.selected-truck-route,
+.selected-truck-location {
+  display: grid;
+  gap: 4px;
+}
+
+.selected-truck-route > span,
+.selected-truck-location > span,
+.selected-truck-stats span {
+  color: var(--faint);
+  font-size: 9px;
+}
+
+.selected-truck-route strong {
+  color: var(--text);
+  font-size: 11px;
+}
+
+.selected-truck-route small {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.selected-truck-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.selected-truck-stats > div {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(6, 13, 24, 0.38);
+}
+
+.selected-truck-stats strong {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.selected-truck-location code {
+  color: #35afa0;
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+.network-tools-panel {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(9, 19, 34, 0.62);
+}
+
+.network-tools-panel > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px;
+  color: var(--text);
+  cursor: pointer;
+  list-style: none;
+}
+
+.network-tools-panel > summary::-webkit-details-marker {
+  display: none;
+}
+
+.network-tools-panel > summary span {
+  display: grid;
+  gap: 4px;
+}
+
+.network-tools-panel > summary strong {
+  font-size: 11px;
+}
+
+.network-tools-panel > summary small {
+  color: var(--faint);
+  font-size: 9px;
+}
+
+.network-tools-panel[open] > summary i {
+  transform: rotate(45deg);
+}
+
+.network-tools-content {
+  display: grid;
+  gap: 10px;
+  padding: 0 10px 10px;
+}
+
+.graph-control-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.graph-control-row .seed-control {
+  flex: 1 1 100%;
+}
+
+.graph-control-row .seed-control input {
+  flex: 1;
+}
+
+.graph-control-row .layer-toggle {
+  min-height: 28px;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+
+@media (max-width: 900px) {
+  .top-actions {
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .simulation-clock,
+  .sim-speed-control {
+    min-height: 34px;
+  }
+}
+
+@media (max-width: 560px) {
+  .map-attribution {
+    right: 6px;
+    bottom: 6px;
+    font-size: 9px;
+  }
+
+  .map-bottom-left {
+    display: none;
+  }
+
+  .top-actions > .button {
+    flex: 1 1 auto;
+  }
+}

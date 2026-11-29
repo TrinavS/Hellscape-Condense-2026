@@ -16,6 +16,7 @@ import {
   encodeBinary,
   generateNetwork,
   graphStats,
+  haversineMeters,
   nodeDegree,
   routeBounds,
   validateNetwork,
@@ -34,6 +35,35 @@ const $ = (id) => document.getElementById(id);
 const canvas = $("map");
 const ctx = canvas.getContext("2d");
 const shell = $("map-shell");
+const tileLayer = $("map-tiles");
+
+const LIVE_ROUTE_PLANS = [
+  { id: "mumbai-thane", name: "Mumbai → Thane", cityId: 0, start: { lat: 19.076, lng: 72.8777 }, end: { lat: 19.2183, lng: 72.9781 } },
+  { id: "navi-panvel", name: "Navi Mumbai → Panvel", cityId: 0, start: { lat: 19.033, lng: 73.0297 }, end: { lat: 18.9894, lng: 73.1175 } },
+  { id: "mumbai-pune", name: "Mumbai → Pune", cityId: 0, start: { lat: 19.076, lng: 72.8777 }, end: { lat: 18.5204, lng: 73.8567 } },
+  { id: "pune-lonavala", name: "Pune → Lonavala", cityId: 1, start: { lat: 18.5204, lng: 73.8567 }, end: { lat: 18.7481, lng: 73.4072 } },
+  { id: "pune-nashik", name: "Pune → Nashik", cityId: 1, start: { lat: 18.5204, lng: 73.8567 }, end: { lat: 19.9975, lng: 73.7898 } },
+  { id: "nashik-sinnar", name: "Nashik → Sinnar", cityId: 2, start: { lat: 19.9975, lng: 73.7898 }, end: { lat: 19.8454, lng: 73.9987 } },
+];
+
+const FLEET_ASSIGNMENTS = [
+  ["MH-02-TR-4821", "mumbai-thane", 0, 0.19, 64, "Arjun Mehta", 18.4],
+  ["MH-04-KX-7204", "mumbai-thane", 1, 0.69, 48, "Meera Iyer", 12.6],
+  ["MH-43-AC-1120", "navi-panvel", 0, 0.27, 57, "Priya Nair", 4.2],
+  ["MH-46-BR-2029", "navi-panvel", 1, 0.76, 51, "Karan Singh", 8.8],
+  ["MH-12-XY-8316", "mumbai-pune", 0, 0.16, 72, "Rohan Das", 26.3],
+  ["MH-14-PL-2917", "mumbai-pune", 1, 0.61, 66, "Divya Rao", 14.1],
+  ["MH-12-GR-3610", "pune-lonavala", 0, 0.23, 58, "Sana Khan", 6.5],
+  ["MH-12-FT-9002", "pune-lonavala", 1, 0.72, 62, "Vikram Joshi", 19.2],
+  ["MH-15-CK-5418", "pune-nashik", 0, 0.31, 69, "Anita Patil", 21.7],
+  ["MH-15-DL-6083", "pune-nashik", 1, 0.78, 61, "Rahul More", 10.9],
+  ["MH-15-NS-3174", "nashik-sinnar", 0, 0.42, 46, "Irfan Shaikh", 7.3],
+  ["MH-15-QM-7740", "nashik-sinnar", 1, 0.82, 55, "Neha Kulkarni", 15.5],
+];
+
+const tileImages = new Map();
+let mapHasLoadedTile = false;
+let lastTileSignature = "";
 
 const state = {
   graph: null,
@@ -43,11 +73,14 @@ const state = {
   jsonBytes: null,
   cityFilter: "all",
   layers: {
-    local: true,
-    arterial: true,
-    highway: true,
-    nodes: true,
-    labels: true,
+    local: false,
+    arterial: false,
+    highway: false,
+    nodes: false,
+    labels: false,
+    trucks: true,
+    liveRoutes: true,
+    network: false,
   },
   selectedNodeId: null,
   hoverNodeId: null,
@@ -56,10 +89,20 @@ const state = {
   path: null,
   pathMode: "distance",
   activeRouteId: null,
-  view: { centerLat: 19.1, centerLng: 73.3, scale: 800 },
+  view: { centerLat: 19.1, centerLng: 73.3, zoom: 5.2 },
   size: { width: 0, height: 0, dpr: 1 },
   dragging: null,
   fitted: false,
+  liveRoutes: [],
+  trucks: [],
+  selectedTruckId: null,
+  routesLoading: false,
+  simulationRunning: true,
+  simulationSpeed: 60,
+  simulationSeconds: 8 * 60 * 60,
+  distanceTravelledM: 0,
+  lastFrameAt: 0,
+  lastPanelRefreshAt: 0,
 };
 
 let renderQueued = false;
@@ -99,6 +142,173 @@ function formatDuration(seconds) {
     return `${hours}h ${Math.round(minutes - hours * 60)}m`;
   }
   return `${Math.max(1, Math.round(minutes))} min`;
+}
+
+function pathMetrics(coordinates) {
+  const points = coordinates.filter((point) => Array.isArray(point) && point.length >= 2)
+    .map(([lng, lat]) => [Number(lng), Number(lat)])
+    .filter(([lng, lat]) => Number.isFinite(lng) && Number.isFinite(lat));
+  const cumulative = [0];
+  for (let index = 1; index < points.length; index++) {
+    const [previousLng, previousLat] = points[index - 1];
+    const [lng, lat] = points[index];
+    cumulative.push(cumulative[index - 1] + haversineMeters(previousLat, previousLng, lat, lng));
+  }
+  return { coordinates: points, cumulative, distanceM: cumulative.at(-1) || 0 };
+}
+
+function nearestGraphNode(point, cityId = null) {
+  let nearest = null;
+  let nearestDistance = Infinity;
+  for (const node of state.graph.nodes) {
+    if (cityId != null && node.cityId !== cityId && node.cityId !== INTERCITY_CITY_ID) continue;
+    const distance = haversineMeters(point.lat, point.lng, node.lat, node.lng);
+    if (distance < nearestDistance) {
+      nearest = node;
+      nearestDistance = distance;
+    }
+  }
+  return nearest;
+}
+
+function fallbackRoute(plan) {
+  const start = nearestGraphNode(plan.start, plan.cityId);
+  const end = nearestGraphNode(plan.end, plan.cityId);
+  if (!start || !end) return null;
+  const result = dijkstra(state.graph, start.id, end.id, "time");
+  if (!result) return null;
+  return {
+    ...plan,
+    source: "Synthetic graph fallback",
+    distance_m: result.distanceM,
+    duration_s: result.timeS,
+    coordinates: result.nodeIds.map((id) => [state.graph.nodes[id].lng, state.graph.nodes[id].lat]),
+  };
+}
+
+async function fetchLiveRoute(plan) {
+  const query = new URLSearchParams({
+    start_lat: String(plan.start.lat),
+    start_lng: String(plan.start.lng),
+    end_lat: String(plan.end.lat),
+    end_lng: String(plan.end.lng),
+  });
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 25000);
+  try {
+    const response = await fetch(`/api/routing/live-route?${query}`, { signal: controller.signal });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || `Route request failed (${response.status}).`);
+    if (!Array.isArray(payload.coordinates) || payload.coordinates.length < 2) {
+      throw new Error("The routing service returned no road geometry.");
+    }
+    return { ...plan, ...payload };
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+function createFleet(routes) {
+  const byId = new Map(routes.map((route) => [route.id, route]));
+  return FLEET_ASSIGNMENTS.flatMap(([id, routeId, direction, progress, speedKph, driver, loadTons], index) => {
+    const route = byId.get(routeId);
+    if (!route?.coordinates?.length) return [];
+    const forwardMetrics = pathMetrics(route.coordinates);
+    const coordinates = direction ? [...route.coordinates].reverse() : [...route.coordinates];
+    const metrics = direction
+      ? pathMetrics(coordinates)
+      : forwardMetrics;
+    if (metrics.distanceM < 100) return [];
+    const [fromLabel, toLabel] = route.name.split(" → ");
+    return [{
+      id,
+      routeId,
+      routeName: direction ? `${toLabel} → ${fromLabel}` : route.name,
+      forwardName: route.name,
+      reverseName: `${toLabel} → ${fromLabel}`,
+      homeCityId: route.cityId,
+      coordinates: metrics.coordinates,
+      cumulative: metrics.cumulative,
+      distanceM: metrics.distanceM,
+      progressM: metrics.distanceM * progress,
+      speedKph,
+      driver,
+      loadTons,
+      fuelPercent: 62 + ((index * 13) % 35),
+      distanceDrivenM: 0,
+      cycle: 0,
+      direction,
+      delayedRemaining: index === 3 || index === 8 ? 105 : 0,
+      status: index === 3 || index === 8 ? "DELAYED" : "MOVING",
+    }];
+  });
+}
+
+async function loadLiveFleet() {
+  if (state.routesLoading) return;
+  state.routesLoading = true;
+  state.liveRoutes = [];
+  state.trucks = [];
+  setMapStatus("LOADING MAP", "live");
+  $("fleet-live-status").textContent = "ROUTING";
+  $("fleet-subtitle").textContent = "Loading real road geometry from OpenStreetMap routing";
+  for (let index = 0; index < LIVE_ROUTE_PLANS.length; index++) {
+    const plan = LIVE_ROUTE_PLANS[index];
+    $("fleet-subtitle").textContent = `Mapping ${index + 1} of ${LIVE_ROUTE_PLANS.length}: ${plan.name}`;
+    try {
+      state.liveRoutes.push(await fetchLiveRoute(plan));
+    } catch (error) {
+      console.warn(`Could not fetch live route ${plan.id}:`, error);
+      const fallback = fallbackRoute(plan);
+      if (fallback) state.liveRoutes.push(fallback);
+    }
+    requestRender();
+  }
+  state.trucks = createFleet(state.liveRoutes);
+  state.routesLoading = false;
+  state.selectedTruckId = state.trucks[0]?.id ?? null;
+  const liveCount = state.liveRoutes.filter((route) => route.source === "OpenStreetMap / OSRM").length;
+  const fallbackCount = state.liveRoutes.length - liveCount;
+  $("fleet-live-status").textContent = liveCount ? (fallbackCount ? "PARTIAL LIVE" : "LIVE ROUTES") : "SIM FALLBACK";
+  $("fleet-live-status").className = `badge ${liveCount ? "badge-live" : "badge-synthetic"}`;
+  $("fleet-subtitle").textContent = `${state.trucks.length} simulated trucks · ${liveCount} live road routes${fallbackCount ? ` · ${fallbackCount} local fallback` : ""}`;
+  if (state.liveRoutes.length) fitBounds(boundsForFilter(), 0.12);
+  refreshFleetPanel();
+  requestRender();
+  if (fallbackCount) showStatus(`${fallbackCount} route(s) are using the local graph because live routing was unavailable.`, "info");
+  else showStatus("Live road routes loaded. Trucks are moving on the simulation clock.", "success");
+}
+
+function resetFleet() {
+  state.simulationSeconds = 8 * 60 * 60;
+  state.distanceTravelledM = 0;
+  state.trucks = createFleet(state.liveRoutes);
+  state.selectedTruckId = state.trucks[0]?.id ?? null;
+  refreshFleetPanel();
+  requestRender();
+  showStatus("Fleet simulation reset to its starting positions.", "success");
+}
+
+function truckPosition(truck) {
+  const target = clamp(truck.progressM, 0, truck.distanceM);
+  let low = 0;
+  let high = truck.cumulative.length - 1;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (truck.cumulative[middle] < target) low = middle + 1;
+    else high = middle;
+  }
+  const nextIndex = Math.max(1, low);
+  const startDistance = truck.cumulative[nextIndex - 1];
+  const segmentDistance = Math.max(1, truck.cumulative[nextIndex] - startDistance);
+  const t = clamp((target - startDistance) / segmentDistance, 0, 1);
+  const from = truck.coordinates[nextIndex - 1];
+  const to = truck.coordinates[nextIndex];
+  return {
+    lng: from[0] + (to[0] - from[0]) * t,
+    lat: from[1] + (to[1] - from[1]) * t,
+    bearing: Math.atan2(-(to[1] - from[1]), to[0] - from[0]),
+  };
 }
 
 function showStatus(message, tone = "info") {
@@ -168,26 +378,45 @@ window.addEventListener("unhandledrejection", (event) => {
 /* Projection and fitting                                              */
 /* ------------------------------------------------------------------ */
 
+function geoToWorld(lat, lng, zoom) {
+  const size = 256 * 2 ** zoom;
+  const latitude = clamp(lat, -85.0511, 85.0511) * DEG;
+  return {
+    x: ((lng + 180) / 360) * size,
+    y: (0.5 - Math.log(Math.tan(Math.PI / 4 + latitude / 2)) / (2 * Math.PI)) * size,
+  };
+}
+
+function worldToGeo(x, y, zoom) {
+  const size = 256 * 2 ** zoom;
+  const lng = (x / size) * 360 - 180;
+  const mercatorY = Math.PI - (2 * Math.PI * y) / size;
+  const lat = (180 / Math.PI) * Math.atan(Math.sinh(mercatorY));
+  return { lat, lng };
+}
+
 function projection() {
   const { width, height } = state.size;
-  const { centerLat, centerLng, scale } = state.view;
-  const cos = Math.cos(centerLat * DEG);
+  const { centerLat, centerLng, zoom } = state.view;
+  const center = geoToWorld(centerLat, centerLng, zoom);
+  const worldSize = 256 * 2 ** zoom;
   const cx = width / 2;
   const cy = height / 2;
   return {
-    scale,
-    cos,
+    zoom,
+    scale: worldSize / (360 * Math.max(0.05, Math.cos(centerLat * DEG))),
     toScreen(lat, lng) {
+      const point = geoToWorld(lat, lng, zoom);
+      let deltaX = point.x - center.x;
+      if (deltaX > worldSize / 2) deltaX -= worldSize;
+      else if (deltaX < -worldSize / 2) deltaX += worldSize;
       return {
-        x: cx + (lng - centerLng) * cos * scale,
-        y: cy - (lat - centerLat) * scale,
+        x: cx + deltaX,
+        y: cy + point.y - center.y,
       };
     },
     toLatLng(x, y) {
-      return {
-        lat: centerLat - (y - cy) / scale,
-        lng: centerLng + (x - cx) / (cos * scale),
-      };
+      return worldToGeo(center.x + x - cx, center.y + y - cy, zoom);
     },
   };
 }
@@ -209,6 +438,13 @@ function boundsForNodes(nodes) {
 
 function boundsForFilter() {
   if (!state.graph) return null;
+  if (state.liveRoutes.length) {
+    const routes = state.cityFilter === "all"
+      ? state.liveRoutes
+      : state.liveRoutes.filter((route) => route.cityId === state.cityFilter);
+    const points = routes.flatMap((route) => route.coordinates.map(([lng, lat]) => ({ lat, lng })));
+    if (points.length) return boundsForNodes(points);
+  }
   if (state.cityFilter === "all") return boundsForNodes(state.graph.nodes);
   return boundsForNodes(
     state.graph.nodes.filter((node) => node.cityId === state.cityFilter),
@@ -219,17 +455,23 @@ function fitBounds(bounds, paddingRatio = 0.075) {
   if (!bounds) return;
   const { width, height } = state.size;
   if (width < 2 || height < 2) return;
-  const dLat = Math.max(0.002, bounds.maxLat - bounds.minLat);
-  const dLng = Math.max(0.002, bounds.maxLng - bounds.minLng);
-  const cos = Math.cos(((bounds.minLat + bounds.maxLat) / 2) * DEG);
+  const topLeft = geoToWorld(bounds.maxLat, bounds.minLng, 0);
+  const bottomRight = geoToWorld(bounds.minLat, bounds.maxLng, 0);
+  const dX = Math.max(0.5, Math.abs(bottomRight.x - topLeft.x));
+  const dY = Math.max(0.5, Math.abs(bottomRight.y - topLeft.y));
   const padding = Math.max(24, Math.min(width, height) * paddingRatio);
-  const scale = Math.min(
-    (width - padding * 2) / (dLng * cos),
-    (height - padding * 2) / dLat,
+  const zoom = Math.log2(Math.min(
+    (width - padding * 2) / dX,
+    (height - padding * 2) / dY,
+  ));
+  const center = worldToGeo(
+    (topLeft.x + bottomRight.x) / 2,
+    (topLeft.y + bottomRight.y) / 2,
+    0,
   );
-  state.view.scale = clamp(scale, 60, 260000);
-  state.view.centerLat = (bounds.minLat + bounds.maxLat) / 2;
-  state.view.centerLng = (bounds.minLng + bounds.maxLng) / 2;
+  state.view.zoom = clamp(zoom, 3, 18);
+  state.view.centerLat = center.lat;
+  state.view.centerLng = center.lng;
   requestRender();
 }
 
@@ -237,13 +479,101 @@ function fitToFilter() {
   fitBounds(boundsForFilter());
 }
 
+function enableGraphLayers() {
+  state.layers.network = true;
+  $("layer-network").checked = true;
+  for (const layer of ["local", "arterial", "highway", "nodes", "labels"]) {
+    state.layers[layer] = true;
+    $(`layer-${layer}`).checked = true;
+  }
+}
+
 function zoomAt(x, y, factor) {
   const before = projection().toLatLng(x, y);
-  state.view.scale = clamp(state.view.scale * factor, 60, 260000);
-  const after = projection().toLatLng(x, y);
-  state.view.centerLat += before.lat - after.lat;
-  state.view.centerLng += before.lng - after.lng;
+  state.view.zoom = clamp(state.view.zoom + Math.log2(factor), 3, 18);
+  const anchor = geoToWorld(before.lat, before.lng, state.view.zoom);
+  const center = worldToGeo(
+    anchor.x - (x - state.size.width / 2),
+    anchor.y - (y - state.size.height / 2),
+    state.view.zoom,
+  );
+  state.view.centerLat = center.lat;
+  state.view.centerLng = center.lng;
   requestRender();
+}
+
+function setMapStatus(message, tone = "info") {
+  const badge = $("map-status");
+  badge.textContent = message;
+  badge.className = `badge badge-${tone}`;
+}
+
+function updateMapTiles() {
+  const { width, height } = state.size;
+  if (!width || !height) return;
+
+  const zoom = clamp(state.view.zoom, 3, 18);
+  const tileZoom = Math.floor(zoom);
+  const tileScale = 2 ** (zoom - tileZoom);
+  const center = geoToWorld(state.view.centerLat, state.view.centerLng, tileZoom);
+  const leftWorld = center.x - width / (2 * tileScale);
+  const topWorld = center.y - height / (2 * tileScale);
+  const rightWorld = center.x + width / (2 * tileScale);
+  const bottomWorld = center.y + height / (2 * tileScale);
+  const minX = Math.floor(leftWorld / 256);
+  const maxX = Math.floor(rightWorld / 256);
+  const minY = Math.max(0, Math.floor(topWorld / 256));
+  const maxY = Math.min(2 ** tileZoom - 1, Math.floor(bottomWorld / 256));
+  const signature = `${tileZoom}:${zoom.toFixed(3)}:${center.x.toFixed(1)}:${center.y.toFixed(1)}:${width}x${height}`;
+  if (signature === lastTileSignature) return;
+  lastTileSignature = signature;
+
+  const visible = new Set();
+  for (let rawX = minX; rawX <= maxX; rawX++) {
+    const x = ((rawX % (2 ** tileZoom)) + (2 ** tileZoom)) % (2 ** tileZoom);
+    for (let y = minY; y <= maxY; y++) {
+      const key = `${tileZoom}/${x}/${y}`;
+      visible.add(key);
+      let image = tileImages.get(key);
+      if (!image) {
+        image = new Image();
+        image.className = "map-tile";
+        image.alt = "";
+        image.decoding = "async";
+        image.draggable = false;
+        image.onload = () => {
+          mapHasLoadedTile = true;
+          setMapStatus("LIVE MAP", "live");
+        };
+        image.onerror = () => {
+          if (!mapHasLoadedTile) setMapStatus("MAP UNAVAILABLE", "error");
+        };
+        image.src = `https://tile.openstreetmap.org/${key}.png`;
+        tileImages.set(key, image);
+      }
+      const screenX = (rawX * 256 - center.x) * tileScale + width / 2;
+      const screenY = (y * 256 - center.y) * tileScale + height / 2;
+      image.style.width = `${256 * tileScale}px`;
+      image.style.height = `${256 * tileScale}px`;
+      image.style.transform = `translate3d(${screenX}px, ${screenY}px, 0)`;
+      image.dataset.tileKey = key;
+      if (image.parentElement !== tileLayer) tileLayer.appendChild(image);
+    }
+  }
+
+  for (const image of tileLayer.children) {
+    if (!visible.has(image.dataset.tileKey)) image.remove();
+  }
+  for (const [key, image] of tileImages) {
+    if (image.parentElement === tileLayer) image.dataset.tileKey = key;
+  }
+  if (tileImages.size > 240) {
+    for (const [key, image] of tileImages) {
+      if (image.parentElement !== tileLayer) tileImages.delete(key);
+      if (tileImages.size <= 200) break;
+    }
+  }
+  if (!mapHasLoadedTile) setMapStatus("LOADING MAP", "live");
 }
 
 /* ------------------------------------------------------------------ */
@@ -275,14 +605,114 @@ function resizeCanvas() {
 function render() {
   if (!state.graph) return;
   const { width, height } = state.size;
+  updateMapTiles();
   ctx.clearRect(0, 0, width, height);
   const p = projection();
-  drawLand(p);
-  drawEdges(p);
-  drawHighlights(p);
-  drawNodes(p);
-  drawLabels(p);
-  drawScaleBar(p);
+  if (state.layers.network) {
+    drawLand(p);
+    drawEdges(p);
+    drawHighlights(p);
+    drawNodes(p);
+    drawLabels(p);
+    drawScaleBar(p);
+  }
+  drawSimulationRoutes(p);
+  drawTrucks(p);
+}
+
+function routeVisible(route) {
+  return state.cityFilter === "all" || route.cityId === state.cityFilter;
+}
+
+function drawSimulationRoutes(p) {
+  if (!state.layers.liveRoutes) return;
+  const { width, height } = state.size;
+  for (const route of state.liveRoutes) {
+    if (!routeVisible(route)) continue;
+    const points = route.coordinates.map(([lng, lat]) => p.toScreen(lat, lng));
+    if (!points.length) continue;
+    const onScreen = points.some((point) => point.x >= -width * 0.4 && point.x <= width * 1.4 && point.y >= -height * 0.4 && point.y <= height * 1.4);
+    if (!onScreen) continue;
+    const color = cityColor(route.cityId);
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.setLineDash(route.source === "Synthetic graph fallback" ? [3, 6] : [7, 6]);
+    ctx.beginPath();
+    points.forEach((point, index) => index === 0 ? ctx.moveTo(point.x, point.y) : ctx.lineTo(point.x, point.y));
+    ctx.strokeStyle = "rgba(8, 18, 32, 0.82)";
+    ctx.lineWidth = 8;
+    ctx.stroke();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawTruckMarker(truck, p) {
+  const position = truckPosition(truck);
+  const screen = p.toScreen(position.lat, position.lng);
+  const color = truck.status === "DELAYED" ? "#f59e0b" : "#247ba0";
+  const selected = truck.id === state.selectedTruckId;
+  ctx.save();
+  if (selected) {
+    const pulse = 15 + Math.sin(state.simulationSeconds * 2.2) * 2;
+    ctx.beginPath();
+    ctx.arc(screen.x, screen.y, pulse, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(45, 212, 191, 0.85)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+  ctx.translate(screen.x, screen.y);
+  ctx.rotate(position.bearing);
+  ctx.shadowColor = "rgba(0, 0, 0, 0.75)";
+  ctx.shadowBlur = 8;
+  ctx.fillStyle = color;
+  ctx.strokeStyle = "#f3f6f5";
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.roundRect(-10, -6, 20, 12, 3);
+  ctx.fill();
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = "rgba(243, 246, 245, 0.95)";
+  ctx.beginPath();
+  ctx.roundRect(1, -4, 6, 8, 1.5);
+  ctx.fill();
+  ctx.fillStyle = "#07111e";
+  for (const wheelX of [-6, 6]) {
+    ctx.fillRect(wheelX - 2, -7, 4, 2);
+    ctx.fillRect(wheelX - 2, 5, 4, 2);
+  }
+  ctx.restore();
+
+  if (selected || p.zoom >= 9.2) {
+    const labelWidth = Math.max(100, truck.id.length * 6.2 + 14);
+    ctx.fillStyle = "rgba(6, 13, 24, 0.91)";
+    ctx.strokeStyle = selected ? "rgba(45, 212, 191, 0.8)" : "rgba(148, 163, 184, 0.3)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(screen.x + 13, screen.y - 16, labelWidth, 23, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#f3f6f5";
+    ctx.font = "700 10px system-ui, sans-serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(truck.id, screen.x + 20, screen.y - 5);
+  }
+}
+
+function drawTrucks(p) {
+  if (!state.layers.trucks) return;
+  for (const truck of state.trucks) {
+    if (state.cityFilter !== "all" && truck.homeCityId !== state.cityFilter) continue;
+    const position = truckPosition(truck);
+    const screen = p.toScreen(position.lat, position.lng);
+    if (screen.x < -40 || screen.x > state.size.width + 40 || screen.y < -40 || screen.y > state.size.height + 40) continue;
+    drawTruckMarker(truck, p);
+  }
 }
 
 function drawLand(p) {
@@ -380,7 +810,7 @@ function edgeWidth(edge) {
         : edge.roadClass === "highway"
           ? 1.9
           : 2.5;
-  const scale = clamp(state.view.scale / 1250, 0.62, 3.1);
+  const scale = clamp(p.scale / 1250, 0.62, 3.1);
   return base * scale * (edge.cityId === INTERCITY_CITY_ID ? 1.16 : 1);
 }
 
@@ -499,7 +929,7 @@ function drawNodes(p) {
   if (!state.layers.nodes) return;
   const { width, height } = state.size;
   const margin = 30;
-  const scale = clamp(state.view.scale / 1400, 0.7, 2.4);
+  const scale = clamp(p.scale / 1400, 0.7, 2.4);
 
   for (const node of state.graph.nodes) {
     if (!nodeVisible(node)) continue;
@@ -620,7 +1050,7 @@ function drawLabels(p) {
     ctx.shadowBlur = 0;
   }
 
-  if (state.view.scale > 950) {
+  if (p.scale > 950) {
     for (const node of state.graph.nodes) {
       if (node.kind !== NODE_KIND.gateway) continue;
       if (!nodeVisible(node)) continue;
@@ -684,7 +1114,7 @@ function drawScaleBar(p) {
     length /= 2;
   }
   const x = width - 24 - length;
-  const y = height - 24;
+  const y = height - 42;
   ctx.globalAlpha = 0.7;
   ctx.strokeStyle = "rgba(232, 238, 248, 0.7)";
   ctx.lineWidth = 1.5;
@@ -751,6 +1181,125 @@ function refreshChips() {
   }
 }
 
+function selectTruck(truckId) {
+  state.selectedTruckId = truckId;
+  refreshFleetPanel();
+  requestRender();
+}
+
+function findNearestTruck(x, y) {
+  if (!state.layers.trucks) return null;
+  const p = projection();
+  let nearest = null;
+  let nearestDistance = 20;
+  for (const truck of state.trucks) {
+    if (state.cityFilter !== "all" && truck.homeCityId !== state.cityFilter) continue;
+    const position = truckPosition(truck);
+    const screen = p.toScreen(position.lat, position.lng);
+    const distance = Math.hypot(screen.x - x, screen.y - y);
+    if (distance < nearestDistance) {
+      nearest = truck;
+      nearestDistance = distance;
+    }
+  }
+  return nearest;
+}
+
+function refreshFleetPanel() {
+  const visibleTrucks = state.cityFilter === "all"
+    ? state.trucks
+    : state.trucks.filter((truck) => truck.homeCityId === state.cityFilter);
+  const moving = visibleTrucks.filter((truck) => truck.status === "MOVING").length;
+  const delayed = visibleTrucks.filter((truck) => truck.status === "DELAYED").length;
+  $("sim-stat-total").textContent = String(visibleTrucks.length);
+  $("sim-stat-moving").textContent = String(moving);
+  $("sim-stat-delayed").textContent = String(delayed);
+  $("sim-stat-distance").textContent = `${(state.distanceTravelledM / 1000).toFixed(1)} km`;
+  $("fleet-count").textContent = `${visibleTrucks.length} trucks`;
+  $("simulation-clock").textContent = new Date(state.simulationSeconds * 1000).toISOString().slice(11, 16);
+  $("simulation-toggle").textContent = state.simulationRunning ? "Pause simulation" : "Resume simulation";
+  $("simulation-toggle").classList.toggle("button-primary", state.simulationRunning);
+
+  if (state.routesLoading) {
+    $("fleet-list").innerHTML = '<p class="empty">Building the live route set…</p>';
+  } else if (!visibleTrucks.length) {
+    $("fleet-list").innerHTML = '<p class="empty">No trucks for this city yet.</p>';
+  } else {
+    $("fleet-list").innerHTML = visibleTrucks.map((truck) => {
+      const progress = Math.round((truck.progressM / truck.distanceM) * 100);
+      const selected = truck.id === state.selectedTruckId;
+      return `
+        <button class="fleet-row ${selected ? "selected" : ""}" type="button" data-truck-id="${truck.id}">
+          <span class="fleet-row-status ${truck.status === "DELAYED" ? "delayed" : "moving"}"></span>
+          <span class="fleet-row-main"><strong>${truck.id}</strong><small>${truck.routeName} · ${truck.driver}</small><span class="fleet-progress"><i style="width:${progress}%"></i></span></span>
+          <span class="fleet-row-meta"><b>${truck.status === "DELAYED" ? "Stopped" : `${truck.speedKph} km/h`}</b><small>${progress}%</small></span>
+        </button>`;
+    }).join("");
+  }
+
+  const selectedTruck = state.trucks.find((truck) => truck.id === state.selectedTruckId);
+  if (!selectedTruck) {
+    $("selected-truck").innerHTML = '<p class="empty">Choose a moving truck on the map or in the fleet list.</p>';
+  } else {
+    const position = truckPosition(selectedTruck);
+    const remainingKm = Math.max(0, selectedTruck.distanceM - selectedTruck.progressM) / 1000;
+    const remainingSeconds = selectedTruck.speedKph > 0 ? (remainingKm / selectedTruck.speedKph) * 3600 : 0;
+    const progress = Math.round((selectedTruck.progressM / selectedTruck.distanceM) * 100);
+    $("selected-truck").innerHTML = `
+      <div class="selected-truck-heading"><span class="fleet-row-status ${selectedTruck.status === "DELAYED" ? "delayed" : "moving"}"></span><strong>${selectedTruck.id}</strong><span class="status-chip ${selectedTruck.status === "DELAYED" ? "delayed" : "moving"}">${selectedTruck.status}</span></div>
+      <div class="selected-truck-route"><span>Current trip</span><strong>${selectedTruck.routeName}</strong><small>${selectedTruck.driver} · ${selectedTruck.loadTons.toFixed(1)} t cargo</small></div>
+      <div class="selected-truck-stats"><div><span>Speed</span><strong>${selectedTruck.status === "DELAYED" ? "0" : selectedTruck.speedKph} km/h</strong></div><div><span>Remaining</span><strong>${formatKm(remainingKm)}</strong></div><div><span>ETA</span><strong>${formatDuration(remainingSeconds)}</strong></div><div><span>Fuel</span><strong>${selectedTruck.fuelPercent.toFixed(0)}%</strong></div></div>
+      <div class="selected-truck-location"><span>Simulated GPS</span><code>${position.lat.toFixed(5)}, ${position.lng.toFixed(5)}</code></div>
+      <div class="selected-truck-progress"><i style="width:${progress}%"></i></div>`;
+  }
+
+  const cities = state.graph.cities.filter((city) => !city.isIntercity);
+  $("city-breakdown").innerHTML = cities.map((city) => {
+    const cityTrucks = state.trucks.filter((truck) => truck.homeCityId === city.id);
+    const cityMoving = cityTrucks.filter((truck) => truck.status === "MOVING").length;
+    return `<div class="city-breakdown-row"><span class="dot" style="background:${cityColor(city.id)};box-shadow:0 0 6px ${cityColor(city.id)}"></span><strong>${city.name}</strong><span class="muted">${cityTrucks.length} trucks</span><span class="muted">${cityMoving} moving</span></div>`;
+  }).join("");
+}
+
+function advanceSimulation(timestamp) {
+  const elapsed = state.lastFrameAt ? Math.min(0.12, (timestamp - state.lastFrameAt) / 1000) : 0;
+  state.lastFrameAt = timestamp;
+  if (state.simulationRunning && elapsed > 0) {
+    const simulatedSeconds = elapsed * state.simulationSpeed;
+    state.simulationSeconds += simulatedSeconds;
+    for (const truck of state.trucks) {
+      if (truck.delayedRemaining > 0) {
+        truck.delayedRemaining = Math.max(0, truck.delayedRemaining - simulatedSeconds);
+        truck.status = truck.delayedRemaining > 0 ? "DELAYED" : "MOVING";
+        continue;
+      }
+      truck.status = "MOVING";
+      const traveled = (truck.speedKph / 3.6) * simulatedSeconds;
+      truck.progressM += traveled;
+      truck.distanceDrivenM += traveled;
+      state.distanceTravelledM += traveled;
+      truck.fuelPercent = Math.max(8, truck.fuelPercent - (traveled / 1000) * 0.035);
+      if (truck.progressM >= truck.distanceM) {
+        truck.progressM = 0;
+        truck.cycle++;
+        truck.direction = !truck.direction;
+        truck.coordinates.reverse();
+        const metrics = pathMetrics(truck.coordinates);
+        truck.cumulative = metrics.cumulative;
+        truck.distanceM = metrics.distanceM;
+        truck.routeName = truck.direction ? truck.reverseName : truck.forwardName;
+        truck.delayedRemaining = 25 + (truck.cycle % 4) * 10;
+      }
+    }
+  }
+  if (timestamp - state.lastPanelRefreshAt > 500) {
+    state.lastPanelRefreshAt = timestamp;
+    refreshFleetPanel();
+  }
+  renderNow();
+  window.requestAnimationFrame(advanceSimulation);
+}
+
 function refreshStats() {
   const stats = graphStats(state.graph, state.cityFilter);
   $("stat-nodes").textContent = stats.nodes.toLocaleString();
@@ -787,7 +1336,7 @@ function refreshStats() {
         <span class="muted">${formatKm(cityStats.totalKm)}</span>
       </div>`;
   });
-  $("city-breakdown").innerHTML = rows.join("");
+  $("graph-city-breakdown").innerHTML = rows.join("");
 }
 
 function refreshValidation() {
@@ -984,6 +1533,7 @@ function refreshAll() {
   refreshPlanner();
   refreshRouteList();
   refreshFileInfo();
+  refreshFleetPanel();
   renderNow();
 }
 
@@ -1116,10 +1666,11 @@ function goToNode(id) {
     state.cityFilter = node.cityId;
   }
   state.activeRouteId = null;
+  enableGraphLayers();
   state.selectedNodeId = node.id;
   state.view.centerLat = node.lat;
   state.view.centerLng = node.lng;
-  state.view.scale = Math.max(state.view.scale, 1600);
+  state.view.zoom = Math.max(state.view.zoom, 10.7);
   syncUrl();
   refreshAll();
   showStatus(`Jumped to node ${node.id}.`, "success");
@@ -1211,6 +1762,24 @@ function showTooltip(node, position) {
   element.style.top = `${Math.max(6, top)}px`;
 }
 
+function showTruckTooltip(truck, position) {
+  const element = $("tooltip");
+  const progress = Math.round((truck.progressM / truck.distanceM) * 100);
+  element.innerHTML = `
+    <strong>${truck.id}</strong>
+    <div class="tooltip-muted">${truck.routeName} · ${truck.status.toLowerCase()}</div>
+    <code>${truck.speedKph} km/h · ${progress}% complete</code>`;
+  element.hidden = false;
+  const width = element.offsetWidth;
+  const height = element.offsetHeight;
+  let left = position.x + 14;
+  let top = position.y + 14;
+  if (left + width > state.size.width - 8) left = position.x - width - 14;
+  if (top + height > state.size.height - 8) top = position.y - height - 14;
+  element.style.left = `${Math.max(6, left)}px`;
+  element.style.top = `${Math.max(6, top)}px`;
+}
+
 function hideTooltip() {
   $("tooltip").hidden = true;
 }
@@ -1235,9 +1804,10 @@ function bindCanvasEvents() {
       const dy = position.y - state.dragging.y;
       if (Math.abs(dx) + Math.abs(dy) > 3) state.dragging.moved = true;
       if (state.dragging.moved) {
-        const cos = Math.cos(state.view.centerLat * DEG);
-        state.view.centerLng -= dx / (state.view.scale * cos);
-        state.view.centerLat += dy / state.view.scale;
+        const center = geoToWorld(state.view.centerLat, state.view.centerLng, state.view.zoom);
+        const movedCenter = worldToGeo(center.x - dx, center.y - dy, state.view.zoom);
+        state.view.centerLat = movedCenter.lat;
+        state.view.centerLng = movedCenter.lng;
         state.dragging.x = position.x;
         state.dragging.y = position.y;
         hideTooltip();
@@ -1245,8 +1815,12 @@ function bindCanvasEvents() {
       }
       return;
     }
-    const node = findNearestNode(position.x, position.y);
-    if (node) {
+    const truck = findNearestTruck(position.x, position.y);
+    const node = truck ? null : findNearestNode(position.x, position.y);
+    if (truck) {
+      state.hoverNodeId = null;
+      showTruckTooltip(truck, position);
+    } else if (node) {
       state.hoverNodeId = node.id;
       showTooltip(node, position);
     } else {
@@ -1263,7 +1837,9 @@ function bindCanvasEvents() {
     canvas.classList.remove("dragging");
     if (!moved) {
       const position = mousePosition(event);
-      handleNodeClick(findNearestNode(position.x, position.y));
+      const truck = findNearestTruck(position.x, position.y);
+      if (truck) selectTruck(truck.id);
+      else handleNodeClick(findNearestNode(position.x, position.y));
     }
   };
   canvas.addEventListener("pointerup", finishPointer);
@@ -1370,6 +1946,38 @@ function bindEvents() {
   });
   $("fit-view").addEventListener("click", fitToFilter);
 
+  $("simulation-toggle").addEventListener("click", () => {
+    state.simulationRunning = !state.simulationRunning;
+    refreshFleetPanel();
+    requestRender();
+  });
+  $("simulation-reset").addEventListener("click", resetFleet);
+  $("simulation-speed").addEventListener("change", (event) => {
+    state.simulationSpeed = Number(event.target.value) || 60;
+    refreshFleetPanel();
+  });
+  $("fleet-list").addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-truck-id]");
+    if (button) selectTruck(button.dataset.truckId);
+  });
+
+  for (const [key, id] of [
+    ["trucks", "layer-trucks"],
+    ["liveRoutes", "layer-live-routes"],
+    ["network", "layer-network"],
+  ]) {
+    $(id).addEventListener("change", (event) => {
+      state.layers[key] = event.target.checked;
+      if (key === "network" && event.target.checked) {
+        for (const layer of ["local", "arterial", "highway", "nodes", "labels"]) {
+          state.layers[layer] = true;
+          $(`layer-${layer}`).checked = true;
+        }
+      }
+      requestRender();
+    });
+  }
+
   for (const [key, id] of [
     ["local", "layer-local"],
     ["arterial", "layer-arterial"],
@@ -1379,6 +1987,10 @@ function bindEvents() {
   ]) {
     $(id).addEventListener("change", (event) => {
       state.layers[key] = event.target.checked;
+      if (event.target.checked) {
+        state.layers.network = true;
+        $("layer-network").checked = true;
+      }
       requestRender();
     });
   }
@@ -1437,6 +2049,7 @@ function bindEvents() {
     }
     const route = state.graph.routes[routeId];
     if (!route) return;
+    enableGraphLayers();
     state.activeRouteId = routeId;
     if (route.cityId === INTERCITY_CITY_ID) {
       state.cityFilter = "all";
@@ -1522,10 +2135,10 @@ function init() {
     if (pathBounds) fitBounds(pathBounds, 0.14);
   }
   refreshAll();
-  showStatus(
-    "Synthetic network loaded. Pick a city, inspect nodes, or click two nodes to route.",
-    "success",
-  );
+  setMapStatus("LOADING MAP", "live");
+  showStatus("Loading live map tiles and road routes for the simulated fleet.", "info");
+  void loadLiveFleet();
+  window.requestAnimationFrame(advanceSimulation);
 }
 
 init();
