@@ -1459,7 +1459,7 @@ export function encodeBinary(graph) {
   const buffer = new ArrayBuffer(fileSize);
   const view = new DataView(buffer);
 
-  writeFixedString(view, 0, FORMAT_MAGIC, 4);
+  for (let i = 0; i < 4; i++) view.setUint8(i, FORMAT_MAGIC.charCodeAt(i));
   view.setUint16(4, FORMAT_VERSION, true);
   view.setUint16(6, HEADER_SIZE, true);
   view.setUint32(8, cityCount, true);
