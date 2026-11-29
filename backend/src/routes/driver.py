@@ -77,10 +77,10 @@ def get_drivers():
 
 @driver_bp.delete("/<vehicle_id>")
 @role_required("ADMIN", "MANAGER", "HR")
-def delete_vehicle(vehicle_id):
+def delete_vehicle(driver_id):
     try:
-        vehicle_id = UUID(vehicle_id)
-        driver = Driver.objects(vehicle_id=vehicle_id).first()
+        driver_id = UUID(driver_id)
+        driver = Driver.objects(driver_id=driver_id).first()
 
         if not driver:
             return {
