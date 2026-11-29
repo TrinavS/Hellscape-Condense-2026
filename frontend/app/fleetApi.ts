@@ -4,6 +4,7 @@ export type BackendVehicle = {
   max_capacity: number;
   status: string;
   fuel_type: string;
+  required_license_type: string;
   location?: { type?: string; coordinates?: [number, number] } | null;
 };
 
@@ -45,8 +46,9 @@ export type AssignmentResponse = {
   status: "success";
   reserved: boolean;
   trip_ids: string[];
-  assignments: { request_id: string; vehicle_id: string }[];
-  routes: { vehicle_id: string; total_km: number }[];
+  assignments: { request_id: string; vehicle_id: string; driver_id: string }[];
+  routes: { vehicle_id: string; driver_id: string; total_km: number }[];
+  unassigned: { request_id: string; reason: string }[];
 };
 
 export type FleetPerformanceMetric = "utilisation" | "trips";

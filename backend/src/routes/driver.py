@@ -23,7 +23,7 @@ def add_driver():
     if not contact: return {"status": "no contact"}, 200
     if not license: return {"status": "no license"}, 200
     if not license_type: return {"status": "no license_type"}, 200
-    if not experience_years: return {"status": "no experience_years"}, 200
+    if experience_years is None: return {"status": "no experience_years"}, 200
     if not status: return {"status": "no status"}, 200
 
     try:

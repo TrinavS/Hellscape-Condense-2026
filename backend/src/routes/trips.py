@@ -7,7 +7,7 @@ from ..utils.permissions import role_required
 
 from ..services import fleet_engine_service as fleet
 from ..models.trip import Trip
-from ..services.fleet_engine_service import release_vehicle
+from ..services.fleet_engine_service import release_driver_if_idle, release_vehicle
 
 log = logging.getLogger(__name__)
 
@@ -91,7 +91,7 @@ def assign_trip():
         return _fail("Internal error", 500)
 
     if not result["assignments"]:
-        return _fail("No vehicle available for this request", 404,
+        return _fail("No trips could be assigned", 404,
                      unassigned=result["unassigned"])
 
     trip_ids = _save_trips(result, payload)
@@ -124,5 +124,7 @@ def _save_trips(result: dict, payload) -> list[str]:
             trip.delete()
         for trip in trips:
             release_vehicle(uuid.UUID(trip.vehicle_id), trip.weight)
+        for driver_id in {trip.driver_id for trip in trips if trip.driver_id}:
+            release_driver_if_idle(driver_id)
         raise
     return [str(t.trip_id) for t in trips]

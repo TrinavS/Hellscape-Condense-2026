@@ -25,6 +25,7 @@ def add_vehicle():
     max_capacity = data.get("max_capacity")
     status = data.get("status")
     fuel_type = data.get("fuel_type")
+    required_license_type = str(data.get("required_license_type") or "HMV").upper()
 
     if not model: return {"status": "No Model"}, 400
     if not max_capacity: return {"status": "No max capacity"}, 400
@@ -39,6 +40,7 @@ def add_vehicle():
             max_capacity=max_capacity,
             status=status,
             fuel_type=fuel_type,
+            required_license_type=required_license_type,
             location=location
         )
 

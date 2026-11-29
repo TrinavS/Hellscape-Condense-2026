@@ -16,6 +16,11 @@ namespace algo {
     namespace {
         constexpr double INFEASIBLE_COST = 1.0e15;
         constexpr double UNASSIGNED_PENALTY = 1.0e9;
+        constexpr double DRIVER_UNASSIGNED_PENALTY = 1.0e14;
+        // A one-delivery difference must outweigh all experience weighting in
+        // a backend batch (at most 200 requests). This still leaves every
+        // compatible edge far below the driver-unassigned penalty.
+        constexpr double DRIVER_DELIVERY_PRIORITY_WEIGHT = 5.0e7;
 
         bool licenseAllows(types::LicenseType required, types::LicenseType held) {
             switch (required) {
@@ -261,26 +266,35 @@ namespace algo {
                     ? types::LicenseType::HMV
                     : licenseIt->second;
                 // Prefer keeping trucks that carry more deliveries, then prefer
-                // more experienced drivers. Both terms stay far below the
-                // unassigned penalty so forbidden edges are still rejected.
+                // more experienced drivers, especially on those busier trucks.
+                // The delivery term dominates the full experience range.
                 const double deliveryCost =
-                    static_cast<double>(maxDeliveries - deliveryCount[vehicleId]) * 1000.0;
+                    static_cast<double>(maxDeliveries - deliveryCount[vehicleId]) *
+                    DRIVER_DELIVERY_PRIORITY_WEIGHT;
 
                 for (std::size_t column = 0; column < columnCount; ++column) {
                     const auto* candidate = availableDrivers[column];
                     if (!licenseAllows(required, candidate->getLicenseType())) continue;
                     const int experience =
                         std::max(0, std::min(candidate->getExperienceYears(), 1000));
+                    const double experienceCost =
+                        static_cast<double>(maxExperience - experience) *
+                        static_cast<double>(deliveryCount[vehicleId] + 1);
                     costs[row * columnCount + column] =
-                        deliveryCost + static_cast<double>(maxExperience - experience);
+                        deliveryCost + experienceCost;
                 }
             }
 
             const auto selectedColumns = solver->solve(
-                costs, rowCount, columnCount, UNASSIGNED_PENALTY);
+                costs, rowCount, columnCount, DRIVER_UNASSIGNED_PENALTY);
             for (std::size_t row = 0; row < selectedColumns.size(); ++row) {
                 const int selected = selectedColumns[row];
                 if (selected < 0 || static_cast<std::size_t>(selected) >= columnCount) {
+                    vehiclesWithoutDriver.insert(usedVehicles[row]);
+                    continue;
+                }
+                if (costs[row * columnCount + static_cast<std::size_t>(selected)] >=
+                    DRIVER_UNASSIGNED_PENALTY) {
                     vehiclesWithoutDriver.insert(usedVehicles[row]);
                     continue;
                 }

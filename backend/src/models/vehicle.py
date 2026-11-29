@@ -12,6 +12,7 @@ from mongoengine import (
 
 FUEL_TYPES = ("DIESEL", "PETROL", "EV", "CNG")
 STATUSES = ("MAINTENANCE", "AVAILABLE", "ON_DELIVERY")
+LICENSE_TYPES = ("LMV", "HMV", "TRANS", "MCWG")
 
 
 def _utcnow():
@@ -29,6 +30,7 @@ class Vehicle(Document):
     max_capacity = IntField(required=True, min_value=0)
     status = StringField(required=True, choices=STATUSES)
     fuel_type = StringField(required=True, choices=FUEL_TYPES)
+    required_license_type = StringField(required=True, choices=LICENSE_TYPES, default="HMV")
     location = PointField()
     current_load = IntField(default=0, min_value=0)
     free_capacity = IntField()
@@ -58,6 +60,7 @@ class Vehicle(Document):
             "max_capacity": self.max_capacity,
             "status": self.status,
             "fuel_type": self.fuel_type,
+            "required_license_type": self.required_license_type or "HMV",
             "location": loc_out,
             "current_load": self.current_load,
             "free_capacity": self.free_capacity,

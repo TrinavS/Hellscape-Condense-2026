@@ -15,7 +15,11 @@ from mongoengine import (
     ValidationError,
 )
 
-from ..services.fleet_engine_service import DispatchRequest, release_vehicle
+from ..services.fleet_engine_service import (
+    DispatchRequest,
+    release_driver_if_idle,
+    release_vehicle,
+)
 
 TRIP_STATUS = ("DRAFT", "ONGOING", "COMPLETED")
 PRIORITIES = ("LOW", "MEDIUM", "HIGH", "URGENT")
@@ -95,6 +99,7 @@ class Trip(Document):
             trips.append(cls(
                 request_id=req.request_id,
                 vehicle_id=a["vehicle_id"],
+                driver_id=a["driver_id"],
                 priority=req.priority,
                 weight=req.weight,
                 pickup=GeoPoint(lat=req.pickup_lat, lon=req.pickup_lon),
@@ -119,6 +124,8 @@ class Trip(Document):
         self.save()
         if self.reserved:
             release_vehicle(self._vehicle_uuid(), float(self.weight))
+        if self.driver_id:
+            release_driver_if_idle(self.driver_id)
 
     def _transition(self, expected: str, new: str):
         if self.status != expected:

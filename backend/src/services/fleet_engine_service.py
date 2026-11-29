@@ -6,15 +6,18 @@ Bridge between Flask/MongoDB and the C++ `fleet_engine` extension.
 Flow for one call to assign():
   1. validate + parse the request(s)
   2. Mongo $near query (2dsphere) -> small candidate set (AVAILABLE, enough free capacity)
-  3. convert candidates/requests to fleet_engine.Vehicle / Delivery
+  3. convert candidates/requests/available drivers to C++ engine objects
   4. FleetManagement.optimize(...)      (GIL released inside C++)
   5. decode the FleetPlan into plain Python data (+ cumulative km per route)
-  6. atomically reserve capacity on the chosen vehicles; on a race, exclude the
-     contested vehicle and re-plan (up to DISPATCH_MAX_RETRIES)
+  6. atomically claim chosen drivers and reserve vehicle capacity; on a race,
+     exclude the contested driver or vehicle and re-plan
 
 Mongo vehicle fields assumed (rename the F_* constants below if yours differ):
-  _id (vehicle_id UUID), status, max_capacity, current_load, free_capacity,
+  _id (vehicle_id UUID), status, required_license_type, max_capacity,
+  current_load, free_capacity,
   location = GeoJSON Point {type: "Point", coordinates: [lon, lat]}  (LONGITUDE FIRST)
+  Drivers are read from the `driver` collection using status, license_type,
+  and experience_years.
 
 Env vars (all optional):
   FLEET_ENGINE_PATH            dir containing fleet_engine*.so (default backend/core/build)
@@ -32,6 +35,7 @@ import os
 import sys
 import threading
 import time
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -47,13 +51,24 @@ log = logging.getLogger(__name__)
 # Mongo field names (single place to change if your schema differs)
 # ---------------------------------------------------------------------------
 VEHICLE_COLLECTION = "vehicle"
+DRIVER_COLLECTION = "driver"
+TRIP_COLLECTION = "trip"
 F_LOCATION = "location"
 F_STATUS = "status"
 F_MAX_CAP = "max_capacity"
 F_LOAD = "current_load"
 F_FREE = "free_capacity"
+F_REQUIRED_LICENSE = "required_license_type"
+F_LICENSE_TYPE = "license_type"
+F_EXPERIENCE = "experience_years"
 
-_PROJECTION = {F_STATUS: 1, F_MAX_CAP: 1, F_LOAD: 1, F_FREE: 1, F_LOCATION: 1}
+_PROJECTION = {
+    F_STATUS: 1, F_MAX_CAP: 1, F_LOAD: 1, F_FREE: 1, F_LOCATION: 1,
+    F_REQUIRED_LICENSE: 1,
+}
+_DRIVER_PROJECTION = {
+    F_STATUS: 1, F_LICENSE_TYPE: 1, F_EXPERIENCE: 1,
+}
 
 MAX_BATCH_SIZE = 200
 _PRIORITIES = {"LOW", "MEDIUM", "HIGH", "URGENT"}
@@ -283,6 +298,18 @@ def find_candidates(requests: list[DispatchRequest], settings: DispatchSettings,
     return list(found.values())
 
 
+def find_available_drivers(exclude_ids: set) -> list[dict]:
+    """Return all currently available drivers, excluding drivers lost to a race."""
+    query: dict[str, Any] = {F_STATUS: "AVAILABLE"}
+    if exclude_ids:
+        query["_id"] = {"$nin": list(exclude_ids)}
+    return list(
+        get_collection(DRIVER_COLLECTION)
+        .find(query, _DRIVER_PROJECTION)
+        .sort([(F_EXPERIENCE, -1), ("_id", 1)])
+    )
+
+
 # ---------------------------------------------------------------------------
 # Engine call + plan decoding
 # ---------------------------------------------------------------------------
@@ -304,10 +331,11 @@ def _engine_status(fe, mongo_status: str):
     return mapping.get(mongo_status, fe.Status.MAINTAINANCE)
 
 
-def _run_engine(candidates: list[dict], requests: list[DispatchRequest],
-                settings: DispatchSettings) -> tuple[dict[str, Any], dict[Any, float]]:
+def _run_engine(candidates: list[dict], drivers_docs: list[dict],
+                requests: list[DispatchRequest], settings: DispatchSettings
+                ) -> tuple[dict[str, Any], dict[Any, float], dict[Any, Any]]:
     """
-    Returns (decoded_result, per_vehicle_weight).
+    Returns (decoded_result, per_vehicle_weight, per_vehicle_driver).
     Engine ids are 1-based list positions (avoids 0/-1 sentinel collisions);
     they are mapped back to Mongo UUIDs / request_ids here.
     """
@@ -319,9 +347,29 @@ def _run_engine(candidates: list[dict], requests: list[DispatchRequest],
             lat, lon = _coords(doc)  # type: ignore[misc]
             max_cap = float(doc[F_MAX_CAP])
             load = float(doc.get(F_LOAD) or 0.0)
+            required_license = str(doc.get(F_REQUIRED_LICENSE) or "HMV").upper()
+            required_license_type = getattr(fe.LicenseType, required_license)
             vehicles.append(fe.Vehicle(i, load, max_cap, _engine_status(fe, doc.get(F_STATUS, "")),
-                                       fe.Position(lat, lon)))
+                                       fe.Position(lat, lon), required_license_type))
             vehicle_by_eid[i] = doc
+
+        driver_by_eid: dict[int, dict] = {}
+        drivers = []
+        for doc in drivers_docs:
+            license_type = str(doc.get(F_LICENSE_TYPE) or "").upper()
+            try:
+                engine_license = getattr(fe.LicenseType, license_type)
+            except AttributeError:
+                # Legacy or malformed records must not become a compatible driver.
+                continue
+            eid = len(drivers) + 1
+            drivers.append(fe.Driver(
+                eid,
+                fe.DriverStatus.AVAILABLE,
+                engine_license,
+                max(0, int(doc.get(F_EXPERIENCE) or 0)),
+            ))
+            driver_by_eid[eid] = doc
 
         request_by_eid: dict[int, DispatchRequest] = {}
         deliveries = []
@@ -340,18 +388,32 @@ def _run_engine(candidates: list[dict], requests: list[DispatchRequest],
 
         manager = (fe.FleetManagement(settings.max_assignment_rounds)
                    if settings.max_assignment_rounds else fe.FleetManagement())
-        plan = manager.optimize(vehicles, deliveries)
+        plan = manager.optimize(vehicles, deliveries, drivers)
 
         # ---- decode into plain Python (C++ objects never leave this function) ----
         assignments = []
         per_vehicle_weight: dict[Any, float] = {}
+        per_vehicle_driver: dict[Any, Any] = {}
         assigned_requests: set[int] = set()
+        driver_by_vehicle_eid: dict[int, dict] = {}
+        for assignment in plan.driver_assignments:
+            driver_doc = driver_by_eid[assignment.get_driver_id()]
+            driver_by_vehicle_eid[assignment.get_vehicle_id()] = driver_doc
+
         for a in plan.assignments:
             doc = vehicle_by_eid[a.get_vehicle_id()]
             req = request_by_eid[a.get_delivery_id()]
+            driver_doc = driver_by_vehicle_eid.get(a.get_vehicle_id())
+            if driver_doc is None:
+                raise RuntimeError("engine returned a vehicle assignment without a driver")
             assigned_requests.add(a.get_delivery_id())
             per_vehicle_weight[doc["_id"]] = per_vehicle_weight.get(doc["_id"], 0.0) + req.weight
-            assignments.append({"request_id": req.request_id, "vehicle_id": str(doc["_id"])})
+            per_vehicle_driver[doc["_id"]] = driver_doc["_id"]
+            assignments.append({
+                "request_id": req.request_id,
+                "vehicle_id": str(doc["_id"]),
+                "driver_id": str(driver_doc["_id"]),
+            })
 
         routes = []
         for r in plan.routes:
@@ -373,8 +435,15 @@ def _run_engine(candidates: list[dict], requests: list[DispatchRequest],
                     "lon": lon,
                     "cumulative_km": round(cumulative, 3),
                 })
-            routes.append({"vehicle_id": str(doc["_id"]), "stops": stops,
-                           "total_km": round(cumulative, 3)})
+            driver_doc = driver_by_vehicle_eid.get(r.vehicle_id)
+            if driver_doc is None:
+                raise RuntimeError("engine returned a route without a driver")
+            routes.append({
+                "vehicle_id": str(doc["_id"]),
+                "driver_id": str(driver_doc["_id"]),
+                "stops": stops,
+                "total_km": round(cumulative, 3),
+            })
 
         unassigned = []
         reported: set[int] = set()
@@ -393,7 +462,11 @@ def _run_engine(candidates: list[dict], requests: list[DispatchRequest],
     except Exception as exc:  # C++ exceptions surface as RuntimeError/ValueError etc.
         raise EngineError(str(exc)) from exc
 
-    return {"assignments": assignments, "routes": routes, "unassigned": unassigned}, per_vehicle_weight
+    return {
+        "assignments": assignments,
+        "routes": routes,
+        "unassigned": unassigned,
+    }, per_vehicle_weight, per_vehicle_driver
 
 
 # ---------------------------------------------------------------------------
@@ -407,26 +480,91 @@ def _rollback(coll, reserved: list[tuple[Any, float]]) -> None:
             log.exception("rollback failed for vehicle %s (weight %s)", vid, weight)
 
 
-def _reserve(per_vehicle_weight: dict[Any, float]) -> Optional[Any]:
-    """
-    Reserve capacity on every chosen vehicle, one atomic find_one_and_update each.
-    All-or-nothing: on the first failure, undo the ones that succeeded and
-    return the contested vehicle's _id. Returns None when everything was reserved.
-    """
-    coll = get_collection(VEHICLE_COLLECTION)
-    reserved: list[tuple[Any, float]] = []
-    now = datetime.now(timezone.utc)
-    for vid, weight in per_vehicle_weight.items():
-        doc = coll.find_one_and_update(
-            {"_id": vid, F_STATUS: "AVAILABLE", F_FREE: {"$gte": weight}},
-            {"$inc": {F_LOAD: weight, F_FREE: -weight}, "$set": {"updated_at": now}},
-            projection={"_id": 1},
-            return_document=ReturnDocument.AFTER,
+def release_driver_if_idle(driver_id: Any) -> bool:
+    """Make a driver available once they have no saved draft or ongoing trips."""
+    try:
+        active_trip = get_collection(TRIP_COLLECTION).find_one(
+            {
+                "driver_id": str(driver_id),
+                "status": {"$in": ["DRAFT", "ONGOING"]},
+            },
+            {"_id": 1},
         )
-        if doc is None:
-            _rollback(coll, reserved)
-            return vid
-        reserved.append((vid, weight))
+        if active_trip is not None:
+            return False
+        driver_keys = [driver_id]
+        try:
+            parsed_uuid = uuid.UUID(str(driver_id))
+            if parsed_uuid not in driver_keys:
+                driver_keys.append(parsed_uuid)
+        except (TypeError, ValueError, AttributeError):
+            pass
+
+        drivers = get_collection(DRIVER_COLLECTION)
+        for driver_key in driver_keys:
+            result = drivers.update_one(
+                {"_id": driver_key, F_STATUS: "ON_TRIP"},
+                {"$set": {F_STATUS: "AVAILABLE", "updated_at": datetime.now(timezone.utc)}},
+            )
+            if result.modified_count == 1:
+                return True
+        return False
+    except Exception:
+        log.exception("failed to release driver %s", driver_id)
+        return False
+
+
+def _rollback_drivers(claimed: list[Any]) -> None:
+    for driver_id in claimed:
+        release_driver_if_idle(driver_id)
+
+
+def _reserve(per_vehicle_weight: dict[Any, float],
+             per_vehicle_driver: dict[Any, Any]) -> Optional[tuple[str, Any]]:
+    """
+    Claim every selected driver and reserve each selected vehicle.
+    All-or-nothing: on a conflict, undo prior claims/reservations and return
+    ("driver"|"vehicle", id). Returns None after a complete reservation.
+    """
+    missing_driver = set(per_vehicle_weight).difference(per_vehicle_driver)
+    if missing_driver:
+        raise EngineError("engine returned a used vehicle without a driver")
+
+    vehicle_coll = get_collection(VEHICLE_COLLECTION)
+    driver_coll = get_collection(DRIVER_COLLECTION)
+    reserved_vehicles: list[tuple[Any, float]] = []
+    claimed_drivers: list[Any] = []
+    now = datetime.now(timezone.utc)
+    unique_drivers = sorted(set(per_vehicle_driver.values()), key=str)
+    try:
+        for driver_id in unique_drivers:
+            doc = driver_coll.find_one_and_update(
+                {"_id": driver_id, F_STATUS: "AVAILABLE"},
+                {"$set": {F_STATUS: "ON_TRIP", "updated_at": now}},
+                projection={"_id": 1},
+                return_document=ReturnDocument.AFTER,
+            )
+            if doc is None:
+                _rollback_drivers(claimed_drivers)
+                return ("driver", driver_id)
+            claimed_drivers.append(driver_id)
+
+        for vehicle_id, weight in per_vehicle_weight.items():
+            doc = vehicle_coll.find_one_and_update(
+                {"_id": vehicle_id, F_STATUS: "AVAILABLE", F_FREE: {"$gte": weight}},
+                {"$inc": {F_LOAD: weight, F_FREE: -weight}, "$set": {"updated_at": now}},
+                projection={"_id": 1},
+                return_document=ReturnDocument.AFTER,
+            )
+            if doc is None:
+                _rollback(vehicle_coll, reserved_vehicles)
+                _rollback_drivers(claimed_drivers)
+                return ("vehicle", vehicle_id)
+            reserved_vehicles.append((vehicle_id, weight))
+    except Exception:
+        _rollback(vehicle_coll, reserved_vehicles)
+        _rollback_drivers(claimed_drivers)
+        raise
     return None
 
 
@@ -450,6 +588,7 @@ def assign(payload: Any, settings: Optional[DispatchSettings] = None,
     requests = parse_requests(payload)
 
     exclude: set = set()
+    exclude_drivers: set = set()
     mongo_ms = engine_ms = reserve_ms = 0.0
     attempts = 0
     t_total = time.perf_counter()
@@ -461,6 +600,7 @@ def assign(payload: Any, settings: Optional[DispatchSettings] = None,
 
         t = time.perf_counter()
         candidates = find_candidates(requests, settings, exclude)
+        available_drivers = find_available_drivers(exclude_drivers)
         mongo_ms += (time.perf_counter() - t) * 1000
 
         if not candidates:
@@ -472,20 +612,26 @@ def assign(payload: Any, settings: Optional[DispatchSettings] = None,
             break
 
         t = time.perf_counter()
-        result, per_vehicle_weight = _run_engine(candidates, requests, settings)
+        result, per_vehicle_weight, per_vehicle_driver = _run_engine(
+            candidates, available_drivers, requests, settings)
         engine_ms += (time.perf_counter() - t) * 1000
 
         if not do_reserve or not result["assignments"]:
             break
 
         t = time.perf_counter()
-        conflict = _reserve(per_vehicle_weight)
+        conflict = _reserve(per_vehicle_weight, per_vehicle_driver)
         reserve_ms += (time.perf_counter() - t) * 1000
         if conflict is None:
             reserved = True
             break
-        log.info("vehicle %s was taken by another request; re-planning without it", conflict)
-        exclude.add(conflict)
+        conflict_type, conflict_id = conflict
+        if conflict_type == "driver":
+            log.info("driver %s was taken by another request; re-planning without them", conflict_id)
+            exclude_drivers.add(conflict_id)
+        else:
+            log.info("vehicle %s was taken by another request; re-planning without it", conflict_id)
+            exclude.add(conflict_id)
     else:
         raise ReservationConflictError(
             "Vehicles were taken by other requests while planning; please retry")

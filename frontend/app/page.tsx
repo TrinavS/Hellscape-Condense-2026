@@ -7,7 +7,7 @@ import { backendRequest, clearAuthSession, createStaffAccount, deleteDriver, del
 
 type Section = "Overview" | "Live map" | "Vehicles" | "Drivers" | "Trips" | "Costing" | "RBAC";
 type InsightKind = "utilisation" | "fatigue" | "fuel" | "alerts";
-type Vehicle = { id: string; name: string; model: string; plate: string; status: "Available" | "On trip" | "Maintenance"; fuel: "Diesel" | "Petrol" | "CNG" | "EV"; level: number | null; capacity: string; driver: string; route: string; backendManaged?: boolean };
+type Vehicle = { id: string; name: string; model: string; plate: string; status: "Available" | "On trip" | "Maintenance"; fuel: "Diesel" | "Petrol" | "CNG" | "EV"; requiredLicenseType?: string; level: number | null; capacity: string; driver: string; route: string; backendManaged?: boolean };
 type Driver = { id: string; name: string; initials: string; contact: string; licence: string; experience: number; status: "Available" | "On trip" | "On leave" | "Suspended"; fatigue: "Low" | "Medium" | "High" | "Not reported"; backendManaged?: boolean };
 type Trip = { id: string; vehicle: string; route: string; driver: string; status: "In progress" | "Scheduled" | "Completed"; eta: string; distance: string; fuel: string; serviceDate: string };
 
@@ -53,6 +53,7 @@ function toVehicle(vehicle: BackendVehicle): Vehicle {
     plate: "—",
     status: mapVehicleStatus(vehicle.status),
     fuel: mapFuelType(vehicle.fuel_type),
+    requiredLicenseType: vehicle.required_license_type,
     level: null,
     capacity: `${new Intl.NumberFormat("en-IN").format(vehicle.max_capacity)} kg`,
     driver: "—",
@@ -294,14 +295,15 @@ export default function Home() {
   async function addVehicle(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); const data = new FormData(event.currentTarget); const name = String(data.get("model") || "New fleet vehicle");
     const fuelType = String(data.get("fuel_type") || "DIESEL");
+    const requiredLicenseType = String(data.get("required_license_type") || "HMV");
     const status = String(data.get("status") || "AVAILABLE");
     const maxCapacity = Number(data.get("capacity"));
     try {
       const result = await backendRequest<{ vehicle_id: string }>("api/vehicle/add", {
         method: "POST",
-        body: JSON.stringify({ vehicle_model: name, max_capacity: maxCapacity, status, fuel_type: fuelType, lat: Number(data.get("latitude")), lon: Number(data.get("longitude")) }),
+        body: JSON.stringify({ vehicle_model: name, max_capacity: maxCapacity, status, fuel_type: fuelType, required_license_type: requiredLicenseType, lat: Number(data.get("latitude")), lon: Number(data.get("longitude")) }),
       });
-      const vehicle = toVehicle({ vehicle_id: result.vehicle_id, vehicle_model: name, max_capacity: maxCapacity, status, fuel_type: fuelType });
+      const vehicle = toVehicle({ vehicle_id: result.vehicle_id, vehicle_model: name, max_capacity: maxCapacity, status, fuel_type: fuelType, required_license_type: requiredLicenseType });
       setVehicles(prev => [...prev, vehicle]);
       setModal(null); setQuery(""); setFilter("All statuses"); notify(`${name} saved to the fleet backend`);
     } catch (error) {
@@ -335,6 +337,7 @@ export default function Home() {
         const result = await backendRequest<AssignmentResponse>("api/trip/assign?reserve=true", { method: "POST", body: JSON.stringify(payload) });
         const assignment = result.assignments[0];
         const assignedVehicle = vehicles.find(vehicle => vehicle.id === assignment?.vehicle_id);
+        const assignedDriver = drivers.find(driver => driver.id === assignment?.driver_id);
         const route = result.routes.find(item => item.vehicle_id === assignment?.vehicle_id);
         const tripId = result.trip_ids[0];
         if (!result.reserved || !tripId) throw new Error("The engine assigned a vehicle but did not save a trip record.");
@@ -342,7 +345,7 @@ export default function Home() {
           id: tripId,
           vehicle: assignedVehicle?.name ?? assignment.vehicle_id,
           route: `${payload.pickup.lat.toFixed(2)}, ${payload.pickup.lon.toFixed(2)} → ${payload.drop.lat.toFixed(2)}, ${payload.drop.lon.toFixed(2)}`,
-          driver: "Unassigned",
+          driver: assignedDriver?.name ?? assignment.driver_id,
           status: "Scheduled",
           eta: "To be confirmed",
           distance: `${new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 }).format(route?.total_km ?? 0)} km`,
@@ -355,7 +358,7 @@ export default function Home() {
           const savedTrips = await getTrips();
           setTrips(savedTrips.map(trip => toTrip(trip, vehicles, drivers)));
         } catch { /* The assignment response already contains the saved trip ID. */ }
-        notify(`Trip assigned to ${newTrip.vehicle} by the fleet engine`);
+        notify(`Trip assigned to ${newTrip.vehicle} with ${newTrip.driver}`);
       } catch (error) {
         notify(`Could not assign trip: ${error instanceof Error ? error.message : "backend request failed"}`);
         return;
@@ -442,16 +445,16 @@ export default function Home() {
     </section>
     {modal && <div className="modal-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(null)}}>
       <form className="modal-card" role="dialog" aria-modal="true" aria-labelledby="entry-modal-title" onSubmit={modal === "Vehicles" ? addVehicle : addRecord}>
-        <div className="modal-head"><div><span className="modal-icon"><Icon name={modal === "Vehicles" ? "truck" : modal === "Drivers" ? "users" : "route"}/></span><div><h2 id="entry-modal-title">Add a {modal === "Vehicles" ? "vehicle" : modal === "Drivers" ? "driver" : "trip"}</h2><p>{modal === "Vehicles" ? "Save a vehicle using the backend fleet fields." : modal === "Drivers" ? "Add a driver to the backend directory." : "The C++ engine will select an available vehicle for this load."}</p></div></div><button type="button" className="icon-button" onClick={()=>setModal(null)} aria-label="Close dialog"><Icon name="close"/></button></div>
+        <div className="modal-head"><div><span className="modal-icon"><Icon name={modal === "Vehicles" ? "truck" : modal === "Drivers" ? "users" : "route"}/></span><div><h2 id="entry-modal-title">Add a {modal === "Vehicles" ? "vehicle" : modal === "Drivers" ? "driver" : "trip"}</h2><p>{modal === "Vehicles" ? "Save a vehicle using the backend fleet fields." : modal === "Drivers" ? "Add a driver to the backend directory." : "The engine will select a vehicle and compatible available driver for this load."}</p></div></div><button type="button" className="icon-button" onClick={()=>setModal(null)} aria-label="Close dialog"><Icon name="close"/></button></div>
         {modal === "Vehicles" ? <>
           <label>Vehicle model<input name="model" placeholder="e.g. Tata Prima 5530.S" required autoFocus/></label>
           <div className="form-row"><label>Max capacity (kg)<input name="capacity" type="number" min="1" step="1" placeholder="e.g. 16000" required/></label><label>Fuel type<select name="fuel_type" defaultValue="DIESEL"><option value="DIESEL">Diesel</option><option value="PETROL">Petrol</option><option value="CNG">CNG</option><option value="EV">Electric</option></select></label></div>
-          <div className="form-row"><label>Status<select name="status" defaultValue="AVAILABLE"><option value="AVAILABLE">Available</option><option value="ON_DELIVERY">On delivery</option><option value="MAINTENANCE">Maintenance</option></select></label><label>Latitude<input name="latitude" type="number" min="-90" max="90" step="any" placeholder="12.9716" required/></label></div>
-          <label>Longitude<input name="longitude" type="number" min="-180" max="180" step="any" placeholder="77.5946" required/></label>
+          <div className="form-row"><label>Required driver licence<select name="required_license_type" defaultValue="HMV"><option value="LMV">LMV</option><option value="HMV">HMV</option><option value="TRANS">TRANS</option><option value="MCWG">MCWG</option></select></label><label>Status<select name="status" defaultValue="AVAILABLE"><option value="AVAILABLE">Available</option><option value="ON_DELIVERY">On delivery</option><option value="MAINTENANCE">Maintenance</option></select></label></div>
+          <div className="form-row"><label>Latitude<input name="latitude" type="number" min="-90" max="90" step="any" placeholder="12.9716" required/></label><label>Longitude<input name="longitude" type="number" min="-180" max="180" step="any" placeholder="77.5946" required/></label></div>
           <div className="modal-note"><Icon name="pin" size={15}/> The backend requires a GPS location; registration numbers and live fuel levels are not stored by this API.</div>
         </> : modal === "Drivers" ? <>
           <label>Driver name<input name="name" placeholder="e.g. Meera Iyer" required autoFocus/></label>
-          <div className="form-row"><label>Contact number<input name="contact" placeholder="+91 98765 43210" required/></label><label>Years of experience<input name="experience" type="number" min="1" step="1" placeholder="5" required/></label></div>
+          <div className="form-row"><label>Contact number<input name="contact" placeholder="+91 98765 43210" required/></label><label>Years of experience<input name="experience" type="number" min="0" step="1" placeholder="5" required/></label></div>
           <div className="form-row"><label>Licence type<select name="license_type" defaultValue="HMV"><option>HMV</option><option>LMV</option><option>TRANS</option><option>MCWG</option></select></label><label>Licence number<input name="licence" placeholder="KA-0120240001" required/></label></div>
           <div className="modal-note"><Icon name="users" size={15}/> Fatigue data is not provided by the driver API and will show as not reported.</div>
         </> : <>
@@ -459,7 +462,7 @@ export default function Home() {
           <div className="form-row"><label>Pickup latitude<input name="pickup_lat" type="number" min="-90" max="90" step="any" placeholder="12.9716" required/></label><label>Pickup longitude<input name="pickup_lon" type="number" min="-180" max="180" step="any" placeholder="77.5946" required/></label></div>
           <div className="form-row"><label>Drop latitude<input name="drop_lat" type="number" min="-90" max="90" step="any" placeholder="13.0827" required/></label><label>Drop longitude<input name="drop_lon" type="number" min="-180" max="180" step="any" placeholder="80.2707" required/></label></div>
           <label>Priority<select name="priority" defaultValue="MEDIUM"><option>LOW</option><option>MEDIUM</option><option>HIGH</option><option>URGENT</option></select></label>
-          <div className="modal-note"><Icon name="route" size={15}/> The C++ engine reserves a suitable vehicle. Driver assignment and ETA are not available from this API.</div>
+          <div className="modal-note"><Icon name="route" size={15}/> The engine assigns one compatible available driver to each truck used for this request.</div>
         </>}
         <div className="modal-actions"><button type="button" className="button-secondary" onClick={()=>setModal(null)}>Cancel</button><button className="button-primary" type="submit"><Icon name="plus" size={16}/>{modal === "Trips" ? "Optimize & assign trip" : `Add ${modal === "Vehicles" ? "vehicle" : "driver"}`}</button></div>
       </form>
@@ -501,7 +504,7 @@ function VehicleDetailsDrawer({vehicle,trips,onClose}:{vehicle:Vehicle;trips:Tri
   return <div className="drawer-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)onClose();}}><section className="vehicle-drawer" role="dialog" aria-modal="true" aria-labelledby="vehicle-drawer-title" ref={drawerRef}>
     <header className="vehicle-drawer-head"><div><span className="eyebrow"><span className="eyebrow-line"/>VEHICLE DETAILS</span><h2 id="vehicle-drawer-title">{vehicle.name}</h2><p>{vehicle.id} · {vehicle.plate}</p></div><button ref={closeRef} type="button" className="icon-button" onClick={onClose} aria-label="Close vehicle details"><Icon name="close"/></button></header>
     <div className="vehicle-drawer-content">
-      <section className="vehicle-detail-card"><div className="vehicle-detail-top"><span className="vehicle-cell-icon"><Icon name="truck" size={19}/></span><span><strong>{vehicle.model}</strong><small>{vehicle.capacity} max capacity</small></span><Badge tone={StatusTone(vehicle.status)}>{vehicle.status}</Badge></div><div className="vehicle-level-row"><span>{vehicle.fuel === "EV" ? "Battery" : `${vehicle.fuel} level`}</span><strong>{vehicle.level == null ? "Not reported" : `${vehicle.level}%`}</strong></div><div className="vehicle-level-track"><span style={{width:`${vehicle.level ?? 0}%`}}/></div><dl><div><dt>Assigned driver</dt><dd>{vehicle.driver}</dd></div><div><dt>Current route</dt><dd>{vehicle.route}</dd></div></dl></section>
+      <section className="vehicle-detail-card"><div className="vehicle-detail-top"><span className="vehicle-cell-icon"><Icon name="truck" size={19}/></span><span><strong>{vehicle.model}</strong><small>{vehicle.capacity} max capacity</small></span><Badge tone={StatusTone(vehicle.status)}>{vehicle.status}</Badge></div><div className="vehicle-level-row"><span>{vehicle.fuel === "EV" ? "Battery" : `${vehicle.fuel} level`}</span><strong>{vehicle.level == null ? "Not reported" : `${vehicle.level}%`}</strong></div><div className="vehicle-level-track"><span style={{width:`${vehicle.level ?? 0}%`}}/></div><dl><div><dt>Required licence</dt><dd>{vehicle.requiredLicenseType ?? (vehicle.backendManaged ? "HMV" : "Not reported")}</dd></div><div><dt>Assigned driver</dt><dd>{vehicle.driver}</dd></div><div><dt>Current route</dt><dd>{vehicle.route}</dd></div></dl></section>
       <section className="vehicle-drawer-section"><div className="vehicle-section-heading"><h3>Recent trips</h3><span>{recentTrips.length}</span></div>{recentTrips.length?<div className="vehicle-history-list">{recentTrips.map(trip=><article key={trip.id}><span className="vehicle-history-icon"><Icon name="route" size={15}/></span><div><strong>{trip.route}</strong><small>{trip.id} · {trip.eta}</small></div><Badge tone={StatusTone(trip.status)}>{trip.status}</Badge></article>)}</div>:<div className="drawer-empty-state"><strong>No trips for this vehicle</strong><p>Assigned trips will show here.</p></div>}</section>
       <section className="vehicle-drawer-section"><div className="vehicle-section-heading"><h3>Fuel and charge history</h3><span>{fillUps.length}</span></div>{fillUps.length?<div className="vehicle-history-list">{fillUps.map(entry=><article key={entry.id}><span className="vehicle-history-icon"><Icon name="fuel" size={15}/></span><div><strong>{entry.date} · {money(entry.amount)}</strong><small>{entry.distanceKm.toLocaleString("en-IN")} km · {entry.quantity} {entry.fuel==="EV"?"kWh":entry.fuel==="CNG"?"kg":"L"} · {entry.efficiency.toFixed(2)} km per unit</small></div></article>)}</div>:<div className="drawer-empty-state"><strong>No fill-ups recorded</strong><p>Log a refuel or charge in Costing to build this history.</p></div>}</section>
     </div>
