@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type UIEvent } from "react";
 import CostingPanel from "./costing/CostingPanel";
 import { downloadCsv } from "./csv";
-import { backendRequest, clearAuthSession, createStaffAccount, deleteDriver, deleteVehicle, getAuthSession, getDrivers, getEngineStatus, getFleetPerformance, getTrips, getVehicles, signIn, type AssignmentResponse, type AuthSession, type AuthUser, type BackendDriver, type BackendTrip, type BackendVehicle, type FleetPerformance, type UserRole } from "./fleetApi";
+import { addMaintenanceRecord, backendRequest, clearAuthSession, createStaffAccount, deleteDriver, deleteVehicle, getAuthSession, getDispatchRequests, getDrivers, getEngineStatus, getFleetPerformance, getMaintenanceRecords, getTrips, getVehicles, retryDispatchRequest, signIn, updateMaintenanceStatus, updateTripLifecycle, type AssignmentResponse, type AuthSession, type AuthUser, type BackendDriver, type BackendTrip, type BackendVehicle, type DispatchRequest, type FleetPerformance, type MaintenanceRecord, type UserRole } from "./fleetApi";
 
-type Section = "Overview" | "Live map" | "Vehicles" | "Drivers" | "Trips" | "Costing" | "RBAC";
+type Section = "Overview" | "Live map" | "Vehicles" | "Drivers" | "Trips" | "Maintenance" | "Costing" | "RBAC";
 type InsightKind = "utilisation" | "fatigue" | "fuel" | "alerts";
 type Vehicle = { id: string; name: string; model: string; plate: string; status: "Available" | "On trip" | "Maintenance"; fuel: "Diesel" | "Petrol" | "CNG" | "EV"; requiredLicenseType?: string; level: number | null; capacity: string; driver: string; route: string; backendManaged?: boolean };
 type Driver = { id: string; name: string; initials: string; contact: string; licence: string; experience: number; status: "Available" | "On trip" | "On leave" | "Suspended"; fatigue: "Low" | "Medium" | "High" | "Not reported"; backendManaged?: boolean };
@@ -99,13 +99,13 @@ function toTrip(trip: BackendTrip, vehicles: Vehicle[], drivers: Driver[]): Trip
   };
 }
 const nav: { label: Section; icon: string; group?: string }[] = [
-  { label: "Overview", icon: "grid", group: "WORKSPACE" }, { label: "Live map", icon: "map" }, { label: "Vehicles", icon: "truck" }, { label: "Drivers", icon: "users" }, { label: "Trips", icon: "route" }, { label: "Costing", icon: "calculator" }, { label: "RBAC", icon: "shield", group: "MANAGEMENT" },
+  { label: "Overview", icon: "grid", group: "WORKSPACE" }, { label: "Live map", icon: "map" }, { label: "Vehicles", icon: "truck" }, { label: "Drivers", icon: "users" }, { label: "Trips", icon: "route" }, { label: "Maintenance", icon: "wrench" }, { label: "Costing", icon: "calculator" }, { label: "RBAC", icon: "shield", group: "MANAGEMENT" },
 ];
 const roleSections: Record<UserRole, Section[]> = {
-  ADMIN: ["Overview", "Live map", "Vehicles", "Drivers", "Trips", "Costing", "RBAC"],
-  MANAGER: ["Overview", "Live map", "Vehicles", "Drivers", "Trips", "Costing"],
+  ADMIN: ["Overview", "Live map", "Vehicles", "Drivers", "Trips", "Maintenance", "Costing", "RBAC"],
+  MANAGER: ["Overview", "Live map", "Vehicles", "Drivers", "Trips", "Maintenance", "Costing"],
   ACCOUNTANT: ["Overview", "Live map", "Vehicles", "Drivers", "Trips", "Costing"],
-  HR: ["Overview", "Live map", "Vehicles", "Drivers", "Trips", "Costing"],
+  HR: ["Overview", "Live map", "Vehicles", "Drivers", "Trips", "Maintenance", "Costing"],
 };
 const roleDescriptions: Record<UserRole, string> = {
   ADMIN: "Full workspace access, including creating staff accounts.",
@@ -122,6 +122,7 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
     truck: <><path d="M3 6h11v12H3zM14 10h4l3 3v5h-7"/><circle cx="7.5" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></>,
     users: <><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></>,
     route: <><circle cx="6" cy="19" r="3"/><path d="M9 19h2a4 4 0 0 0 4-4V9a4 4 0 0 1 4-4h1"/><circle cx="18" cy="5" r="3"/></>,
+    wrench: <><path d="M14.7 6.3a5 5 0 0 0-6.4 6.4L3 18l3 3 5.3-5.3a5 5 0 0 0 6.4-6.4L14 13l-3-3z"/></>,
     shield: <><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11"/><path d="m9 12 2 2 4-4"/></>,
     search: <><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></>,
     bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></>,
@@ -153,6 +154,7 @@ export default function Home() {
   const [backendVehicles, setBackendVehicles] = useState<BackendVehicle[]>([]);
   const [backendDrivers, setBackendDrivers] = useState<BackendDriver[]>([]);
   const [backendTrips, setBackendTrips] = useState<BackendTrip[]>([]);
+  const [dispatchRequests, setDispatchRequests] = useState<DispatchRequest[]>([]);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("All statuses");
   const [dark, setDark] = useState(false);
@@ -198,6 +200,7 @@ export default function Home() {
       setBackendVehicles([]);
       setBackendDrivers([]);
       setBackendTrips([]);
+      setDispatchRequests([]);
       setLoginError("Your session expired. Sign in again.");
     };
     window.addEventListener("wayfinder:auth-expired", onAuthExpired);
@@ -222,7 +225,7 @@ export default function Home() {
     if (!authReady || !authSession) return;
     let active = true;
     setBackendStatus("connecting");
-    void Promise.allSettled([getVehicles(), getDrivers(), getTrips(), getEngineStatus(), getFleetPerformance("utilisation", 7)] as const).then(([vehicleResult, driverResult, tripResult, engineResult, performanceResult]) => {
+    void Promise.allSettled([getVehicles(), getDrivers(), getTrips(), getEngineStatus(), getFleetPerformance("utilisation", 7), getDispatchRequests()] as const).then(([vehicleResult, driverResult, tripResult, engineResult, performanceResult, dispatchResult]) => {
       if (!active) return;
       const loadedVehicles = vehicleResult.status === "fulfilled" ? vehicleResult.value.map(toVehicle) : initialVehicles;
       const loadedDrivers = driverResult.status === "fulfilled" ? driverResult.value.map(toDriver) : initialDrivers;
@@ -238,6 +241,7 @@ export default function Home() {
         setTrips(tripResult.value.map(trip => toTrip(trip, loadedVehicles, loadedDrivers)));
         setBackendTrips(tripResult.value);
       } else setBackendTrips([]);
+      if (dispatchResult.status === "fulfilled") setDispatchRequests(dispatchResult.value);
       const availableResources = [vehicleResult, driverResult, tripResult].filter(result => result.status === "fulfilled").length;
       setBackendStatus(availableResources === 3 ? "connected" : availableResources === 0 ? "offline" : "partial");
       setEngineReady(engineResult.status === "fulfilled");
@@ -251,7 +255,7 @@ export default function Home() {
       simulationFrameRef.current?.contentWindow?.postMessage({
         type: "WAYFINDER_BACKEND_FLEET",
         payload: {
-          vehicles: backendVehicles.map(({ vehicle_id, vehicle_model, status, location }) => ({ vehicle_id, vehicle_model, status, location })),
+          vehicles: backendVehicles.map(({ vehicle_id, vehicle_model, status, location, telemetry }) => ({ vehicle_id, vehicle_model, status, location, telemetry })),
           drivers: backendDrivers.map(({ driver_id, name }) => ({ driver_id, name })),
           trips: backendTrips.map(({ trip_id, vehicle_id, driver_id, status, weight, pickup, drop, stops, route_total_km, geometry, route_duration_s, eta_at, route_source }) => ({
             trip_id, vehicle_id, driver_id, status, weight, pickup, drop, stops, route_total_km, geometry, route_duration_s, eta_at, route_source,
@@ -266,10 +270,10 @@ export default function Home() {
     if ((section === "Live map" || section === "Overview") && authSession) sendBackendFleetToSimulation();
   }, [section, authSession?.accessToken, sendBackendFleetToSimulation]);
   useEffect(() => {
-    if ((section !== "Live map" && section !== "Overview") || !authSession) return;
+    if (!["Live map", "Overview", "Trips", "Maintenance"].includes(section) || !authSession) return;
     let active = true;
     const refreshMapData = async () => {
-      const [vehicleResult, driverResult, tripResult] = await Promise.allSettled([getVehicles(), getDrivers(), getTrips()] as const);
+      const [vehicleResult, driverResult, tripResult, dispatchResult] = await Promise.allSettled([getVehicles(), getDrivers(), getTrips(), getDispatchRequests()] as const);
       if (!active) return;
       if (vehicleResult.status === "fulfilled") {
         setBackendVehicles(vehicleResult.value);
@@ -285,8 +289,9 @@ export default function Home() {
         const currentDrivers = driverResult.status === "fulfilled" ? driverResult.value.map(toDriver) : [];
         setTrips(tripResult.value.map(trip => toTrip(trip, currentVehicles, currentDrivers)));
       }
+      if (dispatchResult.status === "fulfilled") setDispatchRequests(dispatchResult.value);
     };
-    const interval = window.setInterval(() => void refreshMapData(), 15000);
+    const interval = window.setInterval(() => void refreshMapData(), 5000);
     return () => { active = false; window.clearInterval(interval); };
   }, [section, authSession?.accessToken]);
   useEffect(() => {
@@ -509,7 +514,7 @@ export default function Home() {
         <div className="top-actions"><span className="connection" aria-live="polite"><i/>{backendStatus === "connecting" ? "Connecting to backend" : backendStatus === "connected" ? "Backend connected" : backendStatus === "partial" ? "Backend partially available" : "Backend unavailable · sample data"}</span><button className="icon-button theme-toggle" aria-label="Toggle color theme" aria-pressed={dark} onClick={() => setDark(!dark)}><Icon name={dark ? "sun" : "moon"}/></button><button className="icon-button notification-button" aria-label="Notifications" onClick={() => notify("You’re all caught up")}><Icon name="bell"/><i/></button><span className="top-divider"/><span className="top-role">{role}</span><button type="button" className="top-user" onClick={signOut} aria-label={`Sign out ${userName}`} title="Sign out"><Avatar initials={userInitials} tint="teal"/><span>Sign out</span></button></div>
       </header>
       <div className="content" ref={contentPaneRef} onScroll={handleContentScroll}>
-        <div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-line"/>SATURDAY, NOVEMBER 28, 2026</div><h1>{section === "Overview" ? `Good morning, ${userName}` : section}</h1><p>{section === "Overview" ? "Here’s what’s happening across your fleet today." : section === "Live map" ? "Registered vehicle locations and saved trip routes across your network." : section === "RBAC" ? "Manage workspace access and role permissions." : section === "Costing" ? "Review fuel spend, tune vehicle assumptions and estimate trip costs." : `Manage your ${section.toLowerCase()} across the Northstar network.`}</p></div><div className="heading-actions"><div className="date-chip"><Icon name="clock" size={15}/>Last updated <strong>just now</strong></div>{((section === "Vehicles" && canManageVehicles) || (section === "Drivers" && canManageDrivers) || (section === "Trips" && canManageTrips)) && <button className="button-primary" onClick={() => setModal(section)}><Icon name="plus" size={17}/>Add {section === "Vehicles" ? "vehicle" : section === "Drivers" ? "driver" : "trip"}</button>}</div></div>
+        <div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-line"/>SATURDAY, NOVEMBER 28, 2026</div><h1>{section === "Overview" ? "Control center" : section}</h1><p>{section === "Overview" ? "Live work, queued assignments, blocked requests and fleet alerts." : section === "Live map" ? "Registered vehicle locations and saved trip routes across your network." : section === "RBAC" ? "Manage workspace access and role permissions." : section === "Costing" ? "Review fuel spend, tune vehicle assumptions and estimate trip costs." : `Manage your ${section.toLowerCase()} across the Northstar network.`}</p></div><div className="heading-actions"><div className="date-chip"><Icon name="clock" size={15}/>Last updated <strong>just now</strong></div>{((section === "Vehicles" && canManageVehicles) || (section === "Drivers" && canManageDrivers) || (section === "Trips" && canManageTrips)) && <button className="button-primary" onClick={() => setModal(section)}><Icon name="plus" size={17}/>Add {section === "Vehicles" ? "vehicle" : section === "Drivers" ? "driver" : "trip"}</button>}</div></div>
 
         {section === "Overview" && <>
           <div className="stats-grid">
@@ -518,6 +523,7 @@ export default function Home() {
             <article className="stat-card"><div className="stat-top"><span className="stat-label">Active trips</span><span className="stat-icon teal-icon"><Icon name="route"/></span></div><div className="stat-value">{dashboardActiveTrips} <span className="stat-change neutral-change">{liveDataLoaded ? "Saved" : "On schedule"}</span></div><div className="stat-foot">{dashboardTripsInProgress} in progress <strong>· {dashboardTripsScheduled} scheduled</strong></div><div className="trip-progress"><span style={{width:`${dashboardTripsInProgress ? 67 : 0}%`}}/><span style={{width:`${dashboardTripsScheduled ? 40 : 0}%`}}/><span style={{width:`${dashboardActiveTrips ? 83 : 0}%`}}/><span style={{width:`${dashboardActiveTrips ? 55 : 0}%`}}/></div></article>
             <article className="stat-card"><div className="stat-top"><span className="stat-label">Fleet utilisation</span><span className="stat-icon charcoal-icon"><Icon name="grid"/></span></div><div className="stat-value">{dashboardUtilisation}<span className="value-unit">%</span><span className="stat-change positive">{overviewPerformance?.change_percent == null ? (liveDataLoaded ? "Live" : "↑ 4.2%") : `${overviewPerformance.change_percent >= 0 ? "↑" : "↓"} ${Math.abs(overviewPerformance.change_percent).toFixed(1)}%`}</span></div><div className="stat-foot">{overviewPerformance ? `Historical average · last ${overviewPerformance.period} days` : <>Vehicles currently <strong>on trip</strong></>}</div><div className="util-track"><span style={{width:`${dashboardUtilisation}%`}}/></div></article>
           </div>
+          <ControlCenter requests={dispatchRequests} activeTrips={backendTrips.filter(trip=>trip.status==="ONGOING")} canDispatch={canManageTrips} onRetry={async id=>{await retryDispatchRequest(id); setDispatchRequests(await getDispatchRequests()); notify("Request queued for another assignment attempt");}} onRequestAccepted={async()=>setDispatchRequests(await getDispatchRequests())}/>
           <div className="insight-shortcuts" aria-label="Fleet insights">
             <button onClick={()=>setInsight("utilisation")}><span className="insight-glyph"><Icon name="route" size={16}/></span><span><strong>Utilisation trend</strong><small>76% · up 4.2% this week</small></span><Icon name="arrow" size={15}/></button>
             <button onClick={()=>setInsight("fatigue")}><span className="insight-glyph"><Icon name="clock" size={16}/></span><span><strong>Driver fatigue</strong><small>1 driver needs a break</small></span><Icon name="arrow" size={15}/></button>
@@ -533,7 +539,8 @@ export default function Home() {
 
         {section === "Vehicles" && <FleetTable vehicles={filteredVehicles} onView={() => setModal("Vehicles")} onSelectVehicle={setSelectedVehicle} onRemove={removeVehicle} canManage={canManageVehicles} standalone query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} sort={() => setSort(!sort)} sortAsc={sort}/>}
         {section === "Drivers" && <DataPanel title="Driver directory" subtitle={`${filteredDrivers.length} drivers in your fleet`} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} filters={["All statuses","Available","On trip","On leave","Suspended"]} empty={filteredDrivers.length===0} onClear={()=>{setQuery("");setFilter("All statuses")}}><table><thead><tr><th>DRIVER</th><th>CONTACT</th><th>LICENCE</th><th>EXPERIENCE</th><th>FATIGUE</th><th>STATUS</th><th/></tr></thead><tbody>{filteredDrivers.map(d=><tr key={d.id}><td><div className="person-cell"><Avatar initials={d.initials}/><span><strong>{d.name}</strong><small>{d.id}</small></span></div></td><td>{d.contact}</td><td>{d.licence}</td><td>{d.experience} years</td><td><Badge tone={StatusTone(d.fatigue)}>{d.fatigue}</Badge></td><td><Badge tone={StatusTone(d.status)}>{d.status}</Badge></td><td><button className="more-button" onClick={()=>notify(`${d.name} · ${d.contact}`)} aria-label={`Details for ${d.name}`}><Icon name="more"/></button>{canManageDrivers && <button type="button" className="more-button remove-row-button" onClick={()=>void removeDriver(d)} aria-label={`Delete ${d.name}`}>Delete</button>}</td></tr>)}</tbody></table></DataPanel>}
-        {section === "Trips" && <TripsPanel trips={filteredTrips} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} engineReady={engineReady}/>}
+        {section === "Trips" && <TripsPanel trips={filteredTrips} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} engineReady={engineReady} canManage={canManageTrips} onLifecycle={async(id,action)=>{await updateTripLifecycle(id,action);const [savedTrips,requests,vehicles]=await Promise.all([getTrips(),getDispatchRequests(),getVehicles()]);setBackendTrips(savedTrips);setTrips(savedTrips.map(trip=>toTrip(trip,vehicles.map(toVehicle),drivers)));setDispatchRequests(requests);setBackendVehicles(vehicles);setVehicles(vehicles.map(toVehicle));notify(action==="start"?"Trip started":"Trip completed; resources released");}}/>}
+        {section === "Maintenance" && <MaintenancePanel vehicles={backendVehicles} canManage={role === "ADMIN" || role === "MANAGER" || role === "HR"} notify={notify}/>}
         {section === "Costing" && <CostingPanel vehicles={vehicles} trips={trips} dark={dark} canEdit={canEditCosting}/>}
         {section === "RBAC" && role === "ADMIN" && <RBACPanel user={authSession.user} notify={notify}/>}
       </div>
@@ -567,6 +574,49 @@ export default function Home() {
     {insight && <InsightModal kind={insight} onClose={()=>setInsight(null)} onNavigate={navTo}/>}
     {toast && <div className="toast" role="status" aria-live="polite"><span className="toast-check">✓</span>{toast}</div>}
   </main>;
+}
+
+function ControlCenter({requests,activeTrips,canDispatch,onRetry,onRequestAccepted}:{requests:DispatchRequest[];activeTrips:BackendTrip[];canDispatch:boolean;onRetry:(id:string)=>Promise<void>;onRequestAccepted:()=>Promise<void>}) {
+  const [showForm,setShowForm]=useState(false);
+  const [error,setError]=useState("");
+  const [busy,setBusy]=useState(false);
+  const open=requests;
+  const blocked=requests.filter(item=>item.status==="BLOCKED");
+  const submit=async(event:FormEvent<HTMLFormElement>)=>{
+    event.preventDefault();setBusy(true);setError("");
+    const form=event.currentTarget;
+    const data=new FormData(form);
+    const requestId=window.crypto.randomUUID();
+    try{
+      await backendRequest("api/trip/requests",{method:"POST",body:JSON.stringify({request_id:requestId,weight:Number(data.get("weight")),pickup:{lat:Number(data.get("pickup_lat")),lon:Number(data.get("pickup_lon"))},drop:{lat:Number(data.get("drop_lat")),lon:Number(data.get("drop_lon"))},priority:String(data.get("priority"))})});
+      form.reset();setShowForm(false);await onRequestAccepted();
+    }catch(err){setError(err instanceof Error?err.message:"Request could not be queued");}finally{setBusy(false);}
+  };
+  return <section className="panel data-panel" aria-label="Dispatch control center">
+    <div className="panel-heading"><div><div className="panel-title">Dispatch control center</div><p>Requests are batched for automatic assignment; retry blocked work or dispatch manually from Trips.</p></div>{canDispatch&&<button className="button-primary compact" onClick={()=>setShowForm(value=>!value)}><Icon name="plus" size={15}/>{showForm?"Close intake":"Queue request"}</button>}</div>
+    {showForm&&<form className="table-toolbar" onSubmit={submit}><input name="weight" type="number" min="0.01" step="any" placeholder="Load kg" required/><input name="pickup_lat" type="number" step="any" placeholder="Pickup lat" required/><input name="pickup_lon" type="number" step="any" placeholder="Pickup lon" required/><input name="drop_lat" type="number" step="any" placeholder="Drop lat" required/><input name="drop_lon" type="number" step="any" placeholder="Drop lon" required/><select name="priority"><option>MEDIUM</option><option>HIGH</option><option>URGENT</option><option>LOW</option></select><button className="button-primary compact" disabled={busy}>{busy?"Queueing…":"Submit request"}</button>{error&&<span role="alert">{error}</span>}</form>}
+    <div className="stats-grid"><article className="stat-card"><div className="stat-label">Active work</div><div className="stat-value">{activeTrips.length}</div><div className="stat-foot">Trips currently active</div></article><article className="stat-card"><div className="stat-label">Upcoming assignments</div><div className="stat-value">{requests.filter(item=>["RECEIVED","PLANNED","ASSIGNED"].includes(item.status)).length}</div><div className="stat-foot">Queued, planning, or assigned</div></article><article className="stat-card"><div className="stat-label">Blocked requests</div><div className="stat-value">{blocked.length}</div><div className="stat-foot">Review reason and retry when resources change</div></article><article className="stat-card"><div className="stat-label">Fleet alerts</div><div className="stat-value">{blocked.length}</div><div className="stat-foot">Blocked dispatches need attention</div></article></div>
+    <div className="table-scroll"><table><thead><tr><th>REQUEST</th><th>LOAD</th><th>PRIORITY</th><th>STATUS</th><th>ASSIGNMENT / REASON</th><th>OPERATOR</th></tr></thead><tbody>{open.slice(0,10).map(item=><tr key={item.request_id}><td><strong>{item.request_id.slice(0,12)}</strong></td><td>{new Intl.NumberFormat("en-IN").format(item.weight)} kg</td><td>{item.priority}</td><td><Badge tone={item.status==="BLOCKED"?"red":item.status==="ACTIVE"?"teal":"blue"}>{item.status}</Badge></td><td>{item.reason || (item.vehicle_id?`${item.vehicle_id} · ${item.driver_id??"driver pending"}`:"Awaiting engine result")}</td><td>{item.status==="BLOCKED"&&canDispatch?<button type="button" className="button-secondary compact" onClick={()=>void onRetry(item.request_id)}>Retry</button>:item.status==="ASSIGNED"?<span>Manual start available in trip operations</span>:"—"}</td></tr>)}</tbody></table>{!open.length&&<div className="empty-state"><strong>No incoming dispatch requests</strong><p>Queue a request here or submit one from the producer through Kafka.</p></div>}</div>
+  </section>;
+}
+
+function MaintenancePanel({vehicles,canManage,notify}:{vehicles:BackendVehicle[];canManage:boolean;notify:(message:string)=>void}) {
+  const [records,setRecords]=useState<MaintenanceRecord[]>([]);
+  const [error,setError]=useState("");
+  const [busy,setBusy]=useState(false);
+  const refresh=async()=>setRecords(await getMaintenanceRecords());
+  useEffect(()=>{void getMaintenanceRecords().then(setRecords).catch(err=>setError(err instanceof Error?err.message:"Could not load maintenance"));},[]);
+  const submit=async(event:FormEvent<HTMLFormElement>)=>{
+    event.preventDefault();setBusy(true);setError("");const form=event.currentTarget;const data=new FormData(form);
+    try{await addMaintenanceRecord({vehicle_id:String(data.get("vehicle_id")),maintenance_type:String(data.get("maintenance_type")),description:String(data.get("description")),scheduled_date:String(data.get("scheduled_date"))});form.reset();await refresh();notify("Maintenance scheduled");}
+    catch(err){setError(err instanceof Error?err.message:"Could not save maintenance record");}finally{setBusy(false);}
+  };
+  const setStatus=async(record:MaintenanceRecord,status:MaintenanceRecord["status"])=>{try{await updateMaintenanceStatus(record.maintenance_id,status);await refresh();notify(`Maintenance marked ${status.toLowerCase()}`);}catch(err){setError(err instanceof Error?err.message:"Could not update status");}};
+  return <section className="panel data-panel"><div className="panel-heading"><div><div className="panel-title">Maintenance schedule</div><p>{records.length} records · vehicles in progress are removed from dispatch availability</p></div></div>
+    {canManage&&<form className="table-toolbar" onSubmit={submit}><select name="vehicle_id" required defaultValue=""><option value="" disabled>Select vehicle</option>{vehicles.map(vehicle=><option key={vehicle.vehicle_id} value={vehicle.vehicle_id}>{vehicle.vehicle_model}</option>)}</select><select name="maintenance_type"><option>ROUTINE</option><option>REPAIR</option><option>INSPECTION</option><option>EMERGENCY</option></select><input name="description" placeholder="Work description" required/><input name="scheduled_date" type="date" required/><button className="button-primary compact" disabled={busy}>{busy?"Saving…":"Schedule maintenance"}</button></form>}
+    {error&&<div className="empty-state" role="alert">{error}</div>}
+    <div className="table-scroll"><table><thead><tr><th>VEHICLE</th><th>TYPE / DESCRIPTION</th><th>SCHEDULED</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>{records.map(record=><tr key={record.maintenance_id}><td>{record.vehicle?.vehicle_model??record.vehicle_id}</td><td><strong>{record.maintenance_type}</strong><small>{record.description}</small></td><td>{record.scheduled_date?new Date(record.scheduled_date).toLocaleDateString():"—"}</td><td><Badge tone={record.status==="IN_PROGRESS"?"red":record.status==="COMPLETED"?"teal":"blue"}>{record.status}</Badge></td><td>{canManage&&record.status!=="COMPLETED"&&record.status!=="CANCELLED"?<select aria-label={`Update maintenance for ${record.vehicle?.vehicle_model??record.vehicle_id}`} value={record.status} onChange={event=>void setStatus(record,event.target.value as MaintenanceRecord["status"])}><option>SCHEDULED</option><option>IN_PROGRESS</option><option>COMPLETED</option><option>CANCELLED</option></select>:"—"}</td></tr>)}</tbody></table>{!records.length&&!error&&<div className="empty-state"><strong>No maintenance scheduled</strong><p>Add work to keep maintenance status visible to dispatch.</p></div>}</div>
+  </section>;
 }
 
 function VehicleDetailsDrawer({vehicle,trips,onClose}:{vehicle:Vehicle;trips:Trip[];onClose:()=>void}) {
@@ -694,7 +744,7 @@ function FleetTable({ vehicles, onView, onSelectVehicle, onRemove, canManage, st
 
 function DataPanel({ title, subtitle, query, setQuery, filter, setFilter, filters, children, empty=false, onClear }: {title:string;subtitle:string;query:string;setQuery:(s:string)=>void;filter:string;setFilter:(s:string)=>void;filters:string[];children:ReactNode;empty?:boolean;onClear?:()=>void}) { return <section className="panel data-panel"><div className="panel-heading"><div><div className="panel-title">{title}</div><p>{subtitle}</p></div></div><TableToolbar query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} filters={filters}/><div className="table-scroll">{empty?<div className="empty-state"><strong>No drivers match these filters</strong><p>Try a different name or status.</p><button className="button-secondary" onClick={onClear}>Clear search and filters</button></div>:children}</div><div className="table-pagination"><span>{subtitle}</span><div><button disabled aria-label="Previous page">← Previous</button><button disabled aria-label="Next page">Next →</button></div></div></section>; }
 
-function TripsPanel({trips,query,setQuery,filter,setFilter,engineReady}:{trips:Trip[];query:string;setQuery:(s:string)=>void;filter:string;setFilter:(s:string)=>void;engineReady:boolean|null}) {
+function TripsPanel({trips,query,setQuery,filter,setFilter,engineReady,canManage,onLifecycle}:{trips:Trip[];query:string;setQuery:(s:string)=>void;filter:string;setFilter:(s:string)=>void;engineReady:boolean|null;canManage:boolean;onLifecycle:(id:string,action:"start"|"complete")=>Promise<void>}) {
   const [tab,setTab]=useState("Current");
   const [sortKey,setSortKey]=useState<"vehicle"|"route"|"driver"|"status"|"eta"|"distance">("eta");
   const [sortAsc,setSortAsc]=useState(true);
@@ -720,7 +770,7 @@ function TripsPanel({trips,query,setQuery,filter,setFilter,engineReady}:{trips:T
   const changeSort=(key:typeof sortKey)=>{if(sortKey===key)setSortAsc(value=>!value);else{setSortKey(key);setSortAsc(true);}};
   const exportTrips=()=>downloadCsv("wayfinder-trips.csv",["Trip ID","Vehicle","Route","Driver","Status","ETA","Distance","Fuel or battery level","Date"],rows.map(t=>[t.id,t.vehicle,t.route,t.driver,t.status,t.eta,t.distance,t.fuel,t.serviceDate]));
   const sortableHeader=(label:string,key:typeof sortKey)=><th aria-sort={sortKey===key?(sortAsc?"ascending":"descending"):"none"}><button className="sort-button" onClick={()=>changeSort(key)}>{label}<span aria-hidden="true">{sortKey===key?(sortAsc?"↑":"↓"):"↕"}</span></button></th>;
-  return <section className="panel data-panel"><div className="panel-heading"><div><div className="panel-title">Trip management</div><p>Track saved assignments · C++ engine {engineReady===null?"checking":engineReady?"connected":"unavailable"}</p></div><div className="trip-kpis"><span><i/>{inProgressCount} in progress</span><span><i/>{scheduledCount} scheduled</span></div></div><div className="trip-tabs" role="tablist" aria-label="Trip view"><button role="tab" aria-selected={tab==="Current"} className={tab==="Current"?"selected":""} onClick={()=>setTab("Current")}>Current <span>{currentCount}</span></button><button role="tab" aria-selected={tab==="History"} className={tab==="History"?"selected":""} onClick={()=>setTab("History")}>History <span>{completedCount}</span></button></div><TableToolbar query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} filters={["All statuses","In progress","Scheduled","Completed"]} action={<button className="button-secondary compact" onClick={exportTrips}>Export CSV</button>}/><div className="table-scroll"><table><thead><tr><th>TRIP ID</th>{sortableHeader("VEHICLE","vehicle")}{sortableHeader("ROUTE","route")}{sortableHeader("DRIVER","driver")}{sortableHeader("STATUS","status")}{sortableHeader("ETA","eta")}{sortableHeader("DISTANCE","distance")}<th>FUEL</th></tr></thead><tbody>{rows.map(t=><tr key={t.id}><td><strong>{t.id}</strong></td><td>{t.vehicle}</td><td><span className="route-text">{t.route}</span></td><td>{t.driver}</td><td><Badge tone={StatusTone(t.status)}>{t.status}</Badge></td><td>{t.eta}</td><td>{t.distance}</td><td><div className="fuel-cell"><span className={`fuel-track ${parseInt(t.fuel)<25?"fuel-low":""}`}><i style={{width:t.fuel}}/></span>{t.fuel}</div></td></tr>)}</tbody></table>{!rows.length&&<div className="empty-state"><strong>{trips.length?"No trips match these filters":"No trip records yet"}</strong><p>{trips.length?"Try changing the search, status or trip tab.":"Add a trip to start tracking a scheduled delivery."}</p>{trips.length>0&&<button className="button-secondary" onClick={()=>{setQuery("");setFilter("All statuses");setTab("Current")}}>Clear search and filters</button>}</div>}</div><div className="table-pagination"><span>Showing <strong>{rows.length}</strong> trips</span><div><button disabled aria-label="Previous page">← Previous</button><button disabled aria-label="Next page">Next →</button></div></div></section>;
+  return <section className="panel data-panel"><div className="panel-heading"><div><div className="panel-title">Trip management</div><p>Track saved assignments · C++ engine {engineReady===null?"checking":engineReady?"connected":"unavailable"}</p></div><div className="trip-kpis"><span><i/>{inProgressCount} in progress</span><span><i/>{scheduledCount} scheduled</span></div></div><div className="trip-tabs" role="tablist" aria-label="Trip view"><button role="tab" aria-selected={tab==="Current"} className={tab==="Current"?"selected":""} onClick={()=>setTab("Current")}>Current <span>{currentCount}</span></button><button role="tab" aria-selected={tab==="History"} className={tab==="History"?"selected":""} onClick={()=>setTab("History")}>History <span>{completedCount}</span></button></div><TableToolbar query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} filters={["All statuses","In progress","Scheduled","Completed"]} action={<button className="button-secondary compact" onClick={exportTrips}>Export CSV</button>}/><div className="table-scroll"><table><thead><tr><th>TRIP ID</th>{sortableHeader("VEHICLE","vehicle")}{sortableHeader("ROUTE","route")}{sortableHeader("DRIVER","driver")}{sortableHeader("STATUS","status")}{sortableHeader("ETA","eta")}{sortableHeader("DISTANCE","distance")}<th>FUEL</th>{canManage&&<th>OPERATOR</th>}</tr></thead><tbody>{rows.map(t=><tr key={t.id}><td><strong>{t.id}</strong></td><td>{t.vehicle}</td><td><span className="route-text">{t.route}</span></td><td>{t.driver}</td><td><Badge tone={StatusTone(t.status)}>{t.status}</Badge></td><td>{t.eta}</td><td>{t.distance}</td><td><div className="fuel-cell"><span className={`fuel-track ${parseInt(t.fuel)<25?"fuel-low":""}`}><i style={{width:t.fuel}}/></span>{t.fuel}</div></td>{canManage&&<td>{t.status==="Scheduled"?<button className="button-secondary compact" onClick={()=>void onLifecycle(t.id,"start")}>Start</button>:t.status==="In progress"?<button className="button-secondary compact" onClick={()=>void onLifecycle(t.id,"complete")}>Complete</button>:"—"}</td>}</tr>)}</tbody></table>{!rows.length&&<div className="empty-state"><strong>{trips.length?"No trips match these filters":"No trip records yet"}</strong><p>{trips.length?"Try changing the search, status or trip tab.":"Add a trip to start tracking a scheduled delivery."}</p>{trips.length>0&&<button className="button-secondary" onClick={()=>{setQuery("");setFilter("All statuses");setTab("Current")}}>Clear search and filters</button>}</div>}</div><div className="table-pagination"><span>Showing <strong>{rows.length}</strong> trips</span><div><button disabled aria-label="Previous page">← Previous</button><button disabled aria-label="Next page">Next →</button></div></div></section>;
 }
 
 function LoginScreen({ dark, error, busy, onSubmit }: { dark: boolean; error: string; busy: boolean; onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {

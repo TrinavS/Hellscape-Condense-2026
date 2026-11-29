@@ -1,6 +1,7 @@
 from flask import Blueprint, request
 
-from datetime import datetime
+from datetime import datetime, timezone
+from uuid import UUID
 
 from ..models.maintainance import Maintenance
 from ..models.vehicle import Vehicle
@@ -32,17 +33,13 @@ def get_maintainance_records():
             vehicle.vehicle_id for vehicle in matching_vehicles
         ]
 
-    records = Maintenance.objects(**filters).limit(limit)
+    records = Maintenance.objects(**filters).order_by("scheduled_date", "-created_at").limit(limit)
 
     return {
         "maintenance_records": {
             str(record.maintenance_id): {
                 **record.to_dict(),
-                "vehicle": (
-                    Vehicle.objects(vehicle_id=record.vehicle_id).first().to_dict()
-                    if Vehicle.objects(vehicle_id=record.vehicle_id).first()
-                    else None
-                )
+                "vehicle": (vehicle.to_dict() if (vehicle := Vehicle.objects(vehicle_id=record.vehicle_id).first()) else None)
             }
             for record in records
         }
@@ -72,11 +69,13 @@ def add_maintenance():
             vehicle_id=vehicle.vehicle_id,
             maintenance_type=maintenance_type.upper(),
             description=description,
-            scheduled_date=datetime.fromisoformat(scheduled_date),
+            scheduled_date=datetime.fromisoformat(scheduled_date.replace("Z", "+00:00")),
             status=str(data.get("status") or "SCHEDULED").upper()
         )
 
         dataset.save()
+        if dataset.status == "IN_PROGRESS":
+            vehicle.update(set__status="MAINTENANCE")
 
         return {
             "status": "success",
@@ -89,4 +88,32 @@ def add_maintenance():
             "status": "failed",
             "message": str(e)
         }, 500
-    
+
+
+@maintenance_bp.patch("/<maintenance_id>/status")
+@role_required("ADMIN", "MANAGER", "HR")
+def update_maintenance_status(maintenance_id):
+    data = request.get_json(silent=True) or {}
+    status = str(data.get("status") or "").upper()
+    if status not in {"SCHEDULED", "IN_PROGRESS", "COMPLETED", "CANCELLED"}:
+        return {"status": "failed", "message": "Invalid maintenance status"}, 400
+    try:
+        record = Maintenance.objects(maintenance_id=UUID(maintenance_id)).first()
+    except ValueError:
+        return {"status": "failed", "message": "Invalid maintenance ID"}, 400
+    if not record:
+        return {"status": "failed", "message": "Maintenance record not found"}, 404
+    record.status = status
+    record.save()
+    vehicle = Vehicle.objects(vehicle_id=record.vehicle_id).first()
+    if vehicle:
+        if status == "IN_PROGRESS":
+            vehicle.status = "MAINTENANCE"
+            vehicle.save()
+        elif status in {"COMPLETED", "CANCELLED"} and vehicle.status == "MAINTENANCE" and not Maintenance.objects(vehicle_id=record.vehicle_id, status="IN_PROGRESS").count():
+            vehicle.status = "AVAILABLE"
+            vehicle.save()
+            from ..services.dispatch_service import enqueue_dispatch
+            enqueue_dispatch()
+    return {"status": "success", "record": record.to_dict()}, 200
+

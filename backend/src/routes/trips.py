@@ -9,6 +9,8 @@ from ..services import fleet_engine_service as fleet
 from ..models.trip import Trip
 from ..services.fleet_engine_service import release_driver_if_idle, release_vehicle
 from ..services.ors_service import directions as ors_directions, reverse_geocode
+from ..models.dispatch_request import DispatchRequest
+from ..services.dispatch_service import enqueue_dispatch
 
 log = logging.getLogger(__name__)
 
@@ -99,6 +101,82 @@ def engine_health():
         return _fail(str(exc), 503)
 
 
+@trips_bp.route("/requests", methods=["GET"])
+@role_required("ADMIN", "MANAGER", "ACCOUNTANT", "HR")
+def get_dispatch_requests():
+    status = request.args.get("status")
+    filters = {"status": status.upper()} if status else {}
+    records = DispatchRequest.objects(**filters).order_by("-created_at").limit(200)
+    return jsonify({"requests": [item.to_dict() for item in records]}), 200
+
+
+@trips_bp.route("/requests", methods=["POST"])
+@role_required("ADMIN", "MANAGER")
+def receive_dispatch_requests():
+    payload = request.get_json(silent=True)
+    try:
+        parsed = fleet.parse_requests(payload)
+        for item in parsed:
+            if DispatchRequest.objects(request_id=item.request_id).first():
+                return _fail(f"request_id already exists: {item.request_id}", 409)
+        docs = [DispatchRequest(
+            request_id=item.request_id, weight=item.weight,
+            pickup_lat=item.pickup_lat, pickup_lon=item.pickup_lon,
+            drop_lat=item.drop_lat, drop_lon=item.drop_lon, priority=item.priority,
+        ) for item in parsed]
+        for doc in docs:
+            doc.save()
+        enqueue_dispatch()
+        return jsonify({"status": "success", "accepted": len(docs),
+                        "request_ids": [doc.request_id for doc in docs]}), 202
+    except fleet.DispatchInputError as exc:
+        return _fail(str(exc), 400)
+    except Exception:
+        log.exception("failed to receive dispatch request")
+        return _fail("Could not accept dispatch request", 500)
+
+
+@trips_bp.route("/requests/<request_id>/retry", methods=["POST"])
+@role_required("ADMIN", "MANAGER")
+def retry_dispatch_request(request_id):
+    item = DispatchRequest.objects(request_id=request_id).first()
+    if not item:
+        return _fail("Dispatch request not found", 404)
+    if item.status != "BLOCKED":
+        return _fail("Only blocked requests can be retried", 409)
+    item.status, item.reason = "RECEIVED", None
+    item.save()
+    enqueue_dispatch()
+    return jsonify({"status": "success", "request": item.to_dict()}), 202
+
+
+@trips_bp.route("/<trip_id>/start", methods=["POST"])
+@role_required("ADMIN", "MANAGER")
+def start_trip(trip_id):
+    trip = Trip.objects(trip_id=trip_id).first()
+    if not trip:
+        return _fail("Trip not found", 404)
+    try:
+        trip.start()
+        return jsonify({"status": "success", "trip_id": str(trip.trip_id), "trip_status": trip.status}), 200
+    except Exception as exc:
+        return _fail(str(exc), 409)
+
+
+@trips_bp.route("/<trip_id>/complete", methods=["POST"])
+@role_required("ADMIN", "MANAGER")
+def complete_trip(trip_id):
+    trip = Trip.objects(trip_id=trip_id).first()
+    if not trip:
+        return _fail("Trip not found", 404)
+    try:
+        trip.complete()
+        enqueue_dispatch()
+        return jsonify({"status": "success", "trip_id": str(trip.trip_id), "trip_status": trip.status}), 200
+    except Exception as exc:
+        return _fail(str(exc), 409)
+
+
 @trips_bp.route("/assign", methods=["POST"])
 @role_required("ADMIN", "MANAGER")
 def assign_trip():
@@ -139,10 +217,48 @@ def assign_trip():
         return _fail("Internal error", 500)
 
     if not result["assignments"]:
+        parsed_by_id = {item.request_id: item for item in fleet.parse_requests(payload)}
+        for missed in result.get("unassigned", []):
+            item = parsed_by_id.get(missed["request_id"])
+            if not item:
+                continue
+            blocked = DispatchRequest.objects(request_id=item.request_id).first() or DispatchRequest(request_id=item.request_id)
+            blocked.weight = item.weight
+            blocked.pickup_lat, blocked.pickup_lon = item.pickup_lat, item.pickup_lon
+            blocked.drop_lat, blocked.drop_lon = item.drop_lat, item.drop_lon
+            blocked.priority, blocked.status, blocked.reason = item.priority, "BLOCKED", missed["reason"]
+            blocked.save()
         return _fail("No trips could be assigned", 404,
                      unassigned=result["unassigned"])
 
     trip_ids = _save_trips(result, payload)
+    if result["reserved"]:
+        request_by_id = {item.request_id: item for item in fleet.parse_requests(payload)}
+        for assignment, trip_id in zip(result["assignments"], trip_ids):
+            item = request_by_id[assignment["request_id"]]
+            dispatch_item = DispatchRequest.objects(request_id=item.request_id).first() or DispatchRequest(request_id=item.request_id)
+            dispatch_item.weight = item.weight
+            dispatch_item.pickup_lat, dispatch_item.pickup_lon = item.pickup_lat, item.pickup_lon
+            dispatch_item.drop_lat, dispatch_item.drop_lon = item.drop_lat, item.drop_lon
+            dispatch_item.priority = item.priority
+            dispatch_item.status = "ASSIGNED"
+            dispatch_item.reason = None
+            dispatch_item.trip_id = trip_id
+            dispatch_item.vehicle_id = assignment["vehicle_id"]
+            dispatch_item.driver_id = assignment["driver_id"]
+            dispatch_item.save()
+    request_by_id = {item.request_id: item for item in fleet.parse_requests(payload)}
+    for missed in result.get("unassigned", []):
+        item = request_by_id.get(missed["request_id"])
+        if not item:
+            continue
+        dispatch_item = DispatchRequest.objects(request_id=item.request_id).first() or DispatchRequest(request_id=item.request_id)
+        dispatch_item.weight = item.weight
+        dispatch_item.pickup_lat, dispatch_item.pickup_lon = item.pickup_lat, item.pickup_lon
+        dispatch_item.drop_lat, dispatch_item.drop_lon = item.drop_lat, item.drop_lon
+        dispatch_item.priority = item.priority
+        dispatch_item.status, dispatch_item.reason = "BLOCKED", missed["reason"]
+        dispatch_item.save()
     body = {
         "status": "success",
         "reserved": result["reserved"],

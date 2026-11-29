@@ -6,6 +6,7 @@ export type BackendVehicle = {
   fuel_type: string;
   required_license_type: string;
   location?: { lat: number; lon: number } | null;
+  telemetry?: { moving: boolean | null; speed_kph: number | null; vehicle_status: string | null; updated_at: string | null } | null;
 };
 
 export type BackendDriver = {
@@ -33,6 +34,18 @@ export type BackendTrip = {
   eta_at?: string | null;
   route_source?: string | null;
   created_at?: string | null;
+};
+
+export type DispatchRequest = {
+  request_id: string; weight: number; pickup: { lat: number; lon: number }; drop: { lat: number; lon: number };
+  priority: string; status: "RECEIVED" | "PLANNED" | "ASSIGNED" | "ACTIVE" | "COMPLETED" | "BLOCKED";
+  reason?: string | null; trip_id?: string | null; vehicle_id?: string | null; driver_id?: string | null; created_at?: string | null;
+};
+
+export type MaintenanceRecord = {
+  maintenance_id: string; vehicle_id: string; maintenance_type: string; description: string;
+  status: "SCHEDULED" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED"; scheduled_date: string | null;
+  vehicle?: BackendVehicle | null;
 };
 
 export type BackendFuelLog = {
@@ -172,6 +185,32 @@ export async function getDrivers() {
 export async function getTrips() {
   const response = await backendRequest<{ trips: BackendTrip[] }>("api/trip/?limit=200");
   return response.trips ?? [];
+}
+
+export async function getDispatchRequests() {
+  const response = await backendRequest<{ requests: DispatchRequest[] }>("api/trip/requests?limit=200");
+  return response.requests ?? [];
+}
+
+export async function retryDispatchRequest(requestId: string) {
+  return backendRequest<{ status: "success" }>(`api/trip/requests/${encodeURIComponent(requestId)}/retry`, { method: "POST" });
+}
+
+export async function updateTripLifecycle(tripId: string, action: "start" | "complete") {
+  return backendRequest<{ status: "success" }>(`api/trip/${encodeURIComponent(tripId)}/${action}`, { method: "POST" });
+}
+
+export async function getMaintenanceRecords() {
+  const response = await backendRequest<{ maintenance_records: Record<string, MaintenanceRecord> }>("api/maintainance/?limit=100");
+  return Object.values(response.maintenance_records ?? {});
+}
+
+export async function addMaintenanceRecord(input: { vehicle_id: string; maintenance_type: string; description: string; scheduled_date: string }) {
+  return backendRequest<{ status: "success"; maintenance_id: string }>("api/maintainance/add", { method: "POST", body: JSON.stringify(input) });
+}
+
+export async function updateMaintenanceStatus(id: string, status: MaintenanceRecord["status"]) {
+  return backendRequest<{ status: "success" }>(`api/maintainance/${encodeURIComponent(id)}/status`, { method: "PATCH", body: JSON.stringify({ status }) });
 }
 
 export async function deleteVehicle(vehicleId: string) {

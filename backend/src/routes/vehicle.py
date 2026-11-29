@@ -4,6 +4,7 @@ from uuid import UUID
 from ..utils.permissions import role_required
 
 from ..models.vehicle import Vehicle
+from ..models.vehicle_telemetry import VehicleTelemetry
 
 vehicle_bp = Blueprint("vehicle", __name__, url_prefix="/api/vehicle")
 
@@ -45,6 +46,9 @@ def add_vehicle():
         )
 
         dataset.save()
+        if dataset.status == "AVAILABLE":
+            from ..services.dispatch_service import enqueue_dispatch
+            enqueue_dispatch()
 
         return {
             "status": "success",
@@ -78,7 +82,15 @@ def get_vehicles():
 
     return {
         "vehicles": {
-            str(vehicle.vehicle_id): vehicle.to_dict()
+            str(vehicle.vehicle_id): {
+                **vehicle.to_dict(),
+                "telemetry": (lambda item: {
+                    "moving": item.moving,
+                    "speed_kph": item.speed_kph,
+                    "vehicle_status": item.vehicle_status,
+                    "updated_at": item.updated_at.isoformat() if item.updated_at else None,
+                } if item else None)(VehicleTelemetry.objects(vehicle_id=str(vehicle.vehicle_id)).first()),
+            }
             for vehicle in vehicles
         }
     }, 200

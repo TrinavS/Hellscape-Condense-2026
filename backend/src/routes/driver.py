@@ -36,6 +36,9 @@ def add_driver():
             status = status
         )
         dataset.save()
+        if dataset.status == "AVAILABLE":
+            from ..services.dispatch_service import enqueue_dispatch
+            enqueue_dispatch()
 
         return {
             "status": "success",

@@ -1,5 +1,5 @@
 const backendOrigin = (process.env.BACKEND_API_URL || "http://127.0.0.1:6050").replace(/\/+$/, "");
-const allowedRoutes = new Set(["api/auth", "api/drivers", "api/vehicle", "api/trip", "api/dashboard", "api/costing"]);
+const allowedRoutes = new Set(["api/auth", "api/drivers", "api/vehicle", "api/trip", "api/dashboard", "api/costing", "api/maintainance"]);
 
 async function proxy(request: Request, context: { params: Promise<{ path: string[] }> }) {
   const { path } = await context.params;

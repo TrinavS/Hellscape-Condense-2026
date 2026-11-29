@@ -126,6 +126,15 @@ class Trip(Document):
         self._transition("DRAFT", "ONGOING")
         self.started_at = _now()
         self.save()
+        from .vehicle import Vehicle
+        vehicle = Vehicle.objects(vehicle_id=self._vehicle_uuid()).first()
+        if vehicle:
+            vehicle.status = "ON_DELIVERY"
+            vehicle.save()
+        from .dispatch_request import DispatchRequest
+        DispatchRequest.objects(request_id=self.request_id).update_one(
+            set__status="ACTIVE", set__updated_at=_now()
+        )
 
     def _vehicle_uuid(self) -> uuid.UUID:
         return uuid.UUID(str(self.vehicle_id))
@@ -136,8 +145,22 @@ class Trip(Document):
         self.save()
         if self.reserved:
             release_vehicle(self._vehicle_uuid(), float(self.weight))
+        from .vehicle import Vehicle
+        from .dispatch_request import DispatchRequest
+        vehicle = Vehicle.objects(vehicle_id=self._vehicle_uuid()).first()
+        remaining = Trip.objects(vehicle_id=self.vehicle_id, status__in=("DRAFT", "ONGOING")).count()
+        if vehicle and not remaining and vehicle.status != "MAINTENANCE":
+            vehicle.status = "AVAILABLE"
+            vehicle.save()
+            from ..services.dispatch_service import enqueue_dispatch
+            enqueue_dispatch()
+        DispatchRequest.objects(request_id=self.request_id).update_one(
+            set__status="COMPLETED", set__updated_at=_now()
+        )
         if self.driver_id:
             release_driver_if_idle(self.driver_id)
+        from ..services.dispatch_service import enqueue_dispatch
+        enqueue_dispatch()
 
     def _transition(self, expected: str, new: str):
         if self.status != expected:

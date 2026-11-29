@@ -31,10 +31,13 @@ class VehicleTelemetry(Document):
     )
 
     vehicle_id = StringField(required=True, unique=True)
-    driver_id = StringField(required=True)
+    driver_id = StringField()
 
     latitude = FloatField()
     longitude = FloatField()
+    speed_kph = FloatField(min_value=0)
+    moving = BooleanField()
+    vehicle_status = StringField(choices=("AVAILABLE", "ON_TRIP", "ON_DELIVERY", "MAINTENANCE"))
 
     energy_percentage = FloatField(min_value=0, max_value=100)
 
@@ -55,4 +58,4 @@ class VehicleTelemetry(Document):
     def save(self, *args, **kwargs):
         self.updated_at = utcnow()
         return super().save(*args, **kwargs)
-    
+

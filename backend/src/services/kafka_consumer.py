@@ -133,9 +133,98 @@ def _metadata_handler(record: KafkaRecord) -> None:
     )
 
 
+def handle_vehicle_telemetry(record: KafkaRecord) -> None:
+    """Consume v1 simulation GPS/status events and synchronize Mongo fleet state.
+
+    Expected JSON: {"schema_version":1,"event_type":"vehicle.telemetry",
+    "vehicle_id":"<UUID>","location":{"lat":12.97,"lon":77.59},
+    "status":"AVAILABLE|ON_TRIP|ON_DELIVERY|MAINTENANCE", "moving":true,
+    "speed_kph":32.5,"driver_id":"...","energy_percentage":82.0}
+    """
+    import json
+    import math
+    from ..models.vehicle import Vehicle
+    from ..models.vehicle_telemetry import VehicleTelemetry
+    from ..models.dispatch_request import DispatchRequest
+
+    if record.value is None:
+        raise ValueError("telemetry record has no value")
+    try:
+        payload = json.loads(record.value.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        _metadata_handler(record)
+        return
+    if not isinstance(payload, dict):
+        _metadata_handler(record)
+        return
+    if payload.get("event_type") == "dispatch.request":
+        from .fleet_engine_service import parse_requests
+        from .dispatch_service import enqueue_dispatch
+        parsed = parse_requests({"requests": [payload.get("request", payload)]})
+        item = parsed[0]
+        existing = DispatchRequest.objects(request_id=item.request_id).first()
+        if existing:
+            log.info("ignoring duplicate dispatch request_id=%s", item.request_id)
+            return
+        DispatchRequest(
+            request_id=item.request_id, weight=item.weight,
+            pickup_lat=item.pickup_lat, pickup_lon=item.pickup_lon,
+            drop_lat=item.drop_lat, drop_lon=item.drop_lon, priority=item.priority,
+        ).save()
+        enqueue_dispatch()
+        log.info("accepted dispatch request_id=%s from Kafka", item.request_id)
+        return
+    if payload.get("event_type") != "vehicle.telemetry":
+        _metadata_handler(record)
+        return
+    vehicle_id = str(payload.get("vehicle_id") or "")
+    vehicle = Vehicle.objects(vehicle_id=vehicle_id).first()
+    if vehicle is None:
+        log.warning("ignoring telemetry for unknown vehicle_id=%s", vehicle_id)
+        return
+    location = payload.get("location") or {}
+    lat, lon = location.get("lat", payload.get("latitude")), location.get("lon", payload.get("longitude"))
+    if isinstance(lat, bool) or isinstance(lon, bool):
+        raise ValueError("latitude and longitude must be numeric")
+    lat, lon = float(lat), float(lon)
+    if not (math.isfinite(lat) and math.isfinite(lon) and -90 <= lat <= 90 and -180 <= lon <= 180):
+        raise ValueError("latitude/longitude are outside WGS84 bounds")
+    status = str(payload.get("status") or "").upper()
+    if status and status not in {"AVAILABLE", "ON_TRIP", "ON_DELIVERY", "MAINTENANCE"}:
+        raise ValueError("status must be AVAILABLE, ON_TRIP, ON_DELIVERY, or MAINTENANCE")
+    vehicle.location = [lon, lat]
+    if status:
+        vehicle.status = status
+    elif payload.get("moving") is True:
+        vehicle.status = "ON_DELIVERY"
+    vehicle.save()
+
+    telemetry = VehicleTelemetry.objects(vehicle_id=vehicle_id).first() or VehicleTelemetry(vehicle_id=vehicle_id)
+    telemetry.latitude, telemetry.longitude = lat, lon
+    telemetry.driver_id = str(payload.get("driver_id") or telemetry.driver_id or "") or None
+    telemetry.speed_kph = float(payload["speed_kph"]) if payload.get("speed_kph") is not None else telemetry.speed_kph
+    telemetry.moving = bool(payload["moving"]) if "moving" in payload else telemetry.moving
+    telemetry.vehicle_status = status or vehicle.status
+    telemetry.energy_percentage = float(payload["energy_percentage"]) if payload.get("energy_percentage") is not None else telemetry.energy_percentage
+    telemetry.save()
+    trip_status = str(payload.get("trip_status") or "").upper()
+    if payload.get("trip_id") and trip_status in {"ACTIVE", "COMPLETED"}:
+        from ..models.trip import Trip
+        trip = Trip.objects(trip_id=payload["trip_id"], vehicle_id=vehicle_id).first()
+        if trip:
+            if trip_status == "ACTIVE" and trip.status == "DRAFT":
+                trip.start()
+            elif trip_status == "COMPLETED" and trip.status == "ONGOING":
+                trip.complete()
+    if vehicle.status == "AVAILABLE":
+        from .dispatch_service import enqueue_dispatch
+        enqueue_dispatch()
+    log.info("updated telemetry vehicle_id=%s status=%s moving=%s", vehicle_id, vehicle.status, telemetry.moving)
+
+
 def _load_handler(spec: str | None) -> MessageHandler:
     if not spec:
-        return _metadata_handler
+        return handle_vehicle_telemetry
     module_name, separator, function_name = spec.partition(":")
     if not separator or not module_name or not function_name:
         raise ValueError("KAFKA_MESSAGE_HANDLER must be formatted as package.module:function")

@@ -415,6 +415,9 @@ function applyBackendFleet(payload) {
       backendPosition,
       tripStatus: route?.tripStatus || null,
       etaAt: route?.eta_at || null,
+      moving: vehicle.telemetry?.moving ?? null,
+      liveSpeedKph: typeof vehicle.telemetry?.speed_kph === "number" && Number.isFinite(vehicle.telemetry.speed_kph) ? vehicle.telemetry.speed_kph : null,
+      telemetryUpdatedAt: vehicle.telemetry?.updated_at || null,
     };
   });
   const firstSnapshot = !state.backendDataReceived;
@@ -1510,7 +1513,7 @@ function refreshBackendFleetPanel() {
       const progress = truck.distanceM > 0 ? Math.max(0, Math.min(100, Math.round((truck.progressM / truck.distanceM) * 100))) : 0;
       const selected = truck.id === state.selectedTruckId;
       const statusClass = truckStatusClass(truck);
-      const progressText = truck.tripStatus === "DRAFT" ? "Planned" : truck.tripStatus === "ONGOING" ? "Not reported" : "—";
+      const progressText = truck.moving === true ? "Moving" : truck.moving === false ? "Stopped" : truck.tripStatus === "DRAFT" ? "Planned" : truck.tripStatus === "ONGOING" ? "Not reported" : "—";
       return '<button class="fleet-row ' + (selected ? "selected" : "") + '" type="button" data-truck-id="' + escapeHtml(truck.id) + '">'
         + '<span class="fleet-row-status ' + statusClass + '"></span>'
         + '<span class="fleet-row-main"><strong>' + escapeHtml(truck.label || truck.id) + '</strong><small>' + escapeHtml(truck.routeName) + ' · ' + escapeHtml(truck.driver) + '</small><span class="fleet-progress"><i style="width:' + progress + '%"></i></span></span>'
@@ -1531,7 +1534,11 @@ function refreshBackendFleetPanel() {
       ? Math.max(0, Math.min(100, Math.round((selectedTruck.progressM / selectedTruck.distanceM) * 100)))
       : 0;
     const etaText = selectedTruck.etaAt ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(selectedTruck.etaAt)) : "Not available";
-    const progressText = selectedTruck.tripStatus === "DRAFT"
+    const progressText = selectedTruck.moving === true
+      ? "Vehicle is moving; GPS refreshed from telemetry"
+      : selectedTruck.moving === false
+        ? "Vehicle is stopped; GPS refreshed from telemetry"
+        : selectedTruck.tripStatus === "DRAFT"
       ? "Planned; movement telemetry is not reported"
       : selectedTruck.tripStatus === "ONGOING"
         ? "Trip progress is not reported"
@@ -1541,7 +1548,7 @@ function refreshBackendFleetPanel() {
       + escapeHtml(truckStatusLabel(selectedTruck)) + '</span></div>'
       + '<div class="selected-truck-route"><span>Assigned trip</span><strong>' + escapeHtml(selectedTruck.routeName) + '</strong><small>'
       + escapeHtml(selectedTruck.driver) + ' · ' + selectedTruck.loadTons.toFixed(1) + ' t cargo</small></div>'
-      + '<div class="selected-truck-stats"><div><span>Speed</span><strong>Not reported</strong></div><div><span>Planned distance</span><strong>'
+      + '<div class="selected-truck-stats"><div><span>Speed</span><strong>' + (selectedTruck.liveSpeedKph == null ? "Not reported" : escapeHtml(selectedTruck.liveSpeedKph.toFixed(1) + " km/h")) + '</strong></div><div><span>Planned distance</span><strong>'
       + escapeHtml(remainingText) + '</strong></div><div><span>ETA</span><strong>' + escapeHtml(etaText) + '</strong></div><div><span>Fuel</span><strong>Not reported</strong></div></div>'
       + '<div class="selected-truck-location"><span>Saved location</span><code>' + escapeHtml(positionText) + '</code></div>'
       + '<div class="selected-truck-progress"><i style="width:' + progress + '%"></i></div><small class="backend-progress-label">'
