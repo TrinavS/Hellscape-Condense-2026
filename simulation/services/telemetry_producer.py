@@ -1,4 +1,9 @@
-"""Kafka producer and v1 event validation for the fleet simulation."""
+"""Kafka producer and v1 event validation for the fleet simulation.
+
+Kafka settings use the same KAFKA_* environment variable names as the backend
+consumer in backend/src/services/kafka_consumer.py. KAFKA_TOPICS names the single
+topic this producer publishes to (and the consumer reads from).
+"""
 
 from __future__ import annotations
 
@@ -49,7 +54,7 @@ class SimulationSettings:
     publish_interval_seconds: float
     topic: str
     bootstrap_servers: str
-    kafka_config: dict[str, str]
+    kafka_config: dict[str, str | None]
     publish_error: str | None
 
     @classmethod
@@ -58,36 +63,45 @@ class SimulationSettings:
         speed_kph, speed_error = _positive_float_from_env("SIMULATION_SPEED_KPH", 42.0)
         interval, interval_error = _positive_float_from_env("SIMULATION_TELEMETRY_INTERVAL_SECONDS", 1.0)
         bootstrap_servers = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "").strip()
-        topic = os.getenv("KAFKA_TOPICS", "vehicle.telemetry").strip()
+        topics = tuple(name.strip() for name in os.getenv("KAFKA_TOPICS", "").split(",") if name.strip())
+        topic = topics[0] if topics else ""
         route_id = os.getenv("SIMULATION_ROUTE_ID", "mumbai-thane").strip() or "mumbai-thane"
 
         username = os.getenv("KAFKA_SASL_USERNAME")
         password = os.getenv("KAFKA_SASL_PASSWORD")
         mechanism = os.getenv("KAFKA_SASL_MECHANISM")
+        if mechanism:
+            mechanism = mechanism.strip().upper()
         security_protocol = os.getenv("KAFKA_SECURITY_PROTOCOL")
+        if security_protocol:
+            security_protocol = security_protocol.strip().upper()
         ssl_ca_location = os.getenv("KAFKA_SSL_CA_LOCATION")
         errors = [error for error in (ids_error, speed_error, interval_error) if error]
         if not bootstrap_servers:
             errors.append("KAFKA_BOOTSTRAP_SERVERS is not configured.")
-        if not topic:
-            errors.append("KAFKA_TOPICS cannot be empty.")
+        if not topics:
+            errors.append("KAFKA_TOPICS must name one topic for the simulation producer.")
+        elif len(topics) > 1:
+            errors.append("KAFKA_TOPICS must name exactly one topic for the simulation producer.")
+        elif topic.startswith("^"):
+            errors.append("KAFKA_TOPICS must be a literal topic name for the simulation producer.")
         if bool(username) != bool(password):
             errors.append("KAFKA_SASL_USERNAME and KAFKA_SASL_PASSWORD must be set together.")
         if username and not mechanism:
             errors.append("KAFKA_SASL_MECHANISM is required when SASL credentials are set.")
 
-        kafka_config = {"bootstrap.servers": bootstrap_servers}
+        kafka_config: dict[str, str | None] = {"bootstrap_servers": bootstrap_servers}
         if os.getenv("KAFKA_CLIENT_ID"):
-            kafka_config["client.id"] = os.environ["KAFKA_CLIENT_ID"]
+            kafka_config["client_id"] = os.environ["KAFKA_CLIENT_ID"]
         if security_protocol or username:
-            kafka_config["security.protocol"] = security_protocol or "SASL_SSL"
+            kafka_config["security_protocol"] = security_protocol or "SASL_SSL"
         if mechanism:
-            kafka_config["sasl.mechanism"] = mechanism
+            kafka_config["sasl_mechanism"] = mechanism
         if username:
-            kafka_config["sasl.username"] = username
-            kafka_config["sasl.password"] = password or ""
+            kafka_config["sasl_plain_username"] = username
+            kafka_config["sasl_plain_password"] = password or ""
         if ssl_ca_location:
-            kafka_config["ssl.ca.location"] = ssl_ca_location
+            kafka_config["ssl_cafile"] = ssl_ca_location
 
         return cls(
             vehicle_ids=vehicle_ids,
@@ -175,11 +189,11 @@ def validate_telemetry_event(payload: Any, settings: SimulationSettings) -> dict
 
 
 class VehicleTelemetryProducer:
-    """Keep one Confluent producer and synchronously confirm each snapshot."""
+    """Keep one kafka-python producer and synchronously confirm each snapshot."""
 
     def __init__(self) -> None:
         self._producer = None
-        self._client_config: dict[str, str] | None = None
+        self._client_config: dict[str, str | None] | None = None
         self._lock = threading.Lock()
 
     def publish_events(self, events: list[dict[str, Any]], settings: SimulationSettings) -> None:
@@ -191,37 +205,36 @@ class VehicleTelemetryProducer:
         with self._lock:
             if self._producer is None or self._client_config != settings.kafka_config:
                 if self._producer is not None:
-                    self._producer.flush(5)
+                    self._producer.close(timeout=5)
                 try:
-                    from confluent_kafka import Producer
+                    from kafka import KafkaProducer
                 except ImportError as exc:
-                    raise RuntimeError("Kafka support is unavailable; install confluent-kafka.") from exc
-                self._producer = Producer(settings.kafka_config)
+                    raise RuntimeError("Kafka support is unavailable; install kafka-python.") from exc
+                self._producer = KafkaProducer(**settings.kafka_config)
                 self._client_config = dict(settings.kafka_config)
 
+            futures = [
+                self._producer.send(
+                    settings.topic,
+                    key=event["vehicle_id"].encode("utf-8"),
+                    value=json.dumps(event, separators=(",", ":"), allow_nan=False).encode("utf-8"),
+                )
+                for event in events
+            ]
+            self._producer.flush(timeout=10)
             delivery_errors = []
-            try:
-                for event in events:
-                    self._producer.produce(
-                        settings.topic,
-                        key=event["vehicle_id"].encode("utf-8"),
-                        value=json.dumps(event, separators=(",", ":"), allow_nan=False).encode("utf-8"),
-                        on_delivery=lambda error, _message: delivery_errors.append(error) if error else None,
-                    )
-                self._producer.poll(0)
-                remaining = self._producer.flush(10)
-            except Exception:
-                self._producer.poll(0)
-                raise
-            if remaining:
-                raise RuntimeError(f"Kafka did not confirm {remaining} telemetry message(s) before timeout.")
+            for future in futures:
+                try:
+                    future.get(timeout=1)
+                except Exception as error:
+                    delivery_errors.append(error)
             if delivery_errors:
                 raise RuntimeError(f"Kafka rejected telemetry: {delivery_errors[0]}")
 
     def close(self) -> None:
         with self._lock:
             if self._producer is not None:
-                self._producer.flush(5)
+                self._producer.close(timeout=5)
                 self._producer = None
                 self._client_config = None
 

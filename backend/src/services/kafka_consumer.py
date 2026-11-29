@@ -1,19 +1,21 @@
 """Standalone, topic-agnostic Kafka consumer for the backend.
 
-Install the optional client with ``python -m pip install -r backend/requirements-kafka.txt``.
+Install the client with ``python -m pip install kafka-python``.
 Run from the repository root with ``python -m backend.src.services.kafka_consumer``.
 
 Configuration is supplied through environment variables:
   KAFKA_BOOTSTRAP_SERVERS  required, comma-separated broker addresses
-  KAFKA_GROUP_ID           consumer group (default: wayfinder-backend)
   KAFKA_TOPICS             required, comma-separated names/patterns; no topic is hardcoded
   KAFKA_AUTO_OFFSET_RESET  earliest or latest (default: earliest)
   KAFKA_MESSAGE_HANDLER   optional ``package.module:function`` for raw record processing
 
-Topic entries beginning with ``^`` are regular-expression subscriptions supported by
-the Confluent Python client. Without a custom handler, records are consumed as opaque
-bytes and only metadata is logged. The consumer commits each offset synchronously only
-after its handler returns successfully.
+This consumer deliberately does not join a consumer group: it assigns itself every
+partition of the configured topics, so no group.id or group ACL is required. Offsets
+are not committed, which means each start reads from the configured reset position
+(earliest by default) and every running instance reads all partitions. Topic entries
+beginning with ``^`` are treated as regular expressions over the broker's topic list.
+Without a custom handler, records are consumed as opaque bytes and only metadata is
+logged.
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ from __future__ import annotations
 import importlib
 import logging
 import os
+import re
 import signal
 import threading
 from dataclasses import dataclass
@@ -49,7 +52,6 @@ MessageHandler = Callable[[KafkaRecord], None]
 @dataclass(frozen=True)
 class ConsumerSettings:
     bootstrap_servers: str
-    group_id: str
     topics: tuple[str, ...]
     offset_reset: str
     client_id: str | None = None
@@ -74,21 +76,24 @@ class ConsumerSettings:
             raise ValueError("KAFKA_TOPICS must list one or more topics or patterns")
 
         offset_reset = os.getenv("KAFKA_AUTO_OFFSET_RESET", "earliest").strip().lower()
-        if offset_reset not in {"earliest", "latest", "error"}:
-            raise ValueError("KAFKA_AUTO_OFFSET_RESET must be earliest, latest, or error")
+        if offset_reset not in {"earliest", "latest"}:
+            raise ValueError("KAFKA_AUTO_OFFSET_RESET must be earliest or latest")
 
         username = os.getenv("KAFKA_SASL_USERNAME")
         password = os.getenv("KAFKA_SASL_PASSWORD")
         if bool(username) != bool(password):
             raise ValueError("KAFKA_SASL_USERNAME and KAFKA_SASL_PASSWORD must be set together")
         mechanism = os.getenv("KAFKA_SASL_MECHANISM")
+        if mechanism:
+            mechanism = mechanism.strip().upper()
         security_protocol = os.getenv("KAFKA_SECURITY_PROTOCOL")
+        if security_protocol:
+            security_protocol = security_protocol.strip().upper()
         if username and not mechanism:
             raise ValueError("KAFKA_SASL_MECHANISM is required when SASL credentials are set")
 
         return cls(
             bootstrap_servers=bootstrap_servers,
-            group_id=os.getenv("KAFKA_GROUP_ID", "wayfinder-backend").strip(),
             topics=topics,
             offset_reset=offset_reset,
             client_id=os.getenv("KAFKA_CLIENT_ID"),
@@ -99,25 +104,26 @@ class ConsumerSettings:
             ssl_ca_location=os.getenv("KAFKA_SSL_CA_LOCATION"),
         )
 
-    def client_config(self) -> dict[str, str | bool]:
-        config: dict[str, str | bool] = {
-            "bootstrap.servers": self.bootstrap_servers,
-            "group.id": self.group_id,
-            "auto.offset.reset": self.offset_reset,
-            "enable.auto.commit": False,
-            "enable.auto.offset.store": False,
+    def client_config(self) -> dict[str, str | bool | None]:
+        # group_id=None disables group coordination entirely: no coordinator lookup,
+        # no group ACL requirement, and no committed offsets.
+        config: dict[str, str | bool | None] = {
+            "bootstrap_servers": self.bootstrap_servers,
+            "group_id": None,
+            "auto_offset_reset": self.offset_reset,
+            "enable_auto_commit": False,
         }
         if self.client_id:
-            config["client.id"] = self.client_id
+            config["client_id"] = self.client_id
         if self.security_protocol:
-            config["security.protocol"] = self.security_protocol
+            config["security_protocol"] = self.security_protocol
         if self.sasl_mechanism:
-            config["sasl.mechanism"] = self.sasl_mechanism
+            config["sasl_mechanism"] = self.sasl_mechanism
         if self.sasl_username:
-            config["sasl.username"] = self.sasl_username
-            config["sasl.password"] = self.sasl_password or ""
+            config["sasl_plain_username"] = self.sasl_username
+            config["sasl_plain_password"] = self.sasl_password or ""
         if self.ssl_ca_location:
-            config["ssl.ca.location"] = self.ssl_ca_location
+            config["ssl_cafile"] = self.ssl_ca_location
         return config
 
 
@@ -278,46 +284,71 @@ def _load_handler(spec: str | None) -> MessageHandler:
 
 
 def _to_record(message) -> KafkaRecord:
-    timestamp_type, timestamp = message.timestamp()
-    del timestamp_type
+    """Adapt a kafka-python ConsumerRecord to the schema-neutral KafkaRecord."""
+    timestamp = message.timestamp
     return KafkaRecord(
-        topic=message.topic(),
-        partition=message.partition(),
-        offset=message.offset(),
-        key=message.key(),
-        value=message.value(),
-        timestamp=timestamp if timestamp >= 0 else None,
-        headers=message.headers(),
+        topic=message.topic,
+        partition=message.partition,
+        offset=message.offset,
+        key=message.key,
+        value=message.value,
+        timestamp=timestamp if timestamp is not None and timestamp >= 0 else None,
+        headers=message.headers,
     )
 
 
-def run_consumer(settings: ConsumerSettings, handler: MessageHandler) -> None:
-    """Consume records until shutdown; handler failures leave the record uncommitted."""
-    try:
-        from confluent_kafka import Consumer, KafkaError, KafkaException
-    except ImportError as exc:
-        raise RuntimeError(
-            "Kafka support is optional; install backend/requirements-kafka.txt first"
-        ) from exc
+def _partitions_for_topics(consumer, topics: tuple[str, ...]) -> list:
+    """Resolve literal topics and ``^`` regex patterns to every known partition."""
+    from kafka import TopicPartition
 
-    consumer = Consumer(settings.client_config())
-    try:
-        consumer.subscribe(list(settings.topics))
-        log.info("Kafka consumer subscribed to %s", ", ".join(settings.topics))
-        while not _stop.is_set():
-            message = consumer.poll(1.0)
-            if message is None:
+    partitions: set = set()
+    all_topics = None
+    for entry in topics:
+        if entry.startswith("^"):
+            if all_topics is None:
+                all_topics = consumer.topics()
+            pattern = re.compile(entry)
+            names = sorted(name for name in all_topics if pattern.fullmatch(name))
+            if not names:
+                log.warning("Kafka topic pattern %s matched no topics", entry)
+        else:
+            names = [entry]
+        for name in names:
+            partition_ids = consumer.partitions_for_topic(name) or set()
+            if not partition_ids:
+                log.warning("Kafka topic %s has no partitions", name)
                 continue
-            if message.error() is not None:
-                if message.error().code() == KafkaError._PARTITION_EOF:
-                    continue
-                raise KafkaException(message.error())
+            for partition in sorted(partition_ids):
+                partitions.add(TopicPartition(name, partition))
+    if not partitions:
+        raise RuntimeError(f"No Kafka partitions found for configured topics: {', '.join(topics)}")
+    return sorted(partitions)
 
-            handler(_to_record(message))
-            committed = consumer.commit(message=message, asynchronous=False)
-            commit_errors = [partition.error for partition in committed or [] if partition.error]
-            if commit_errors:
-                raise RuntimeError(f"Kafka offset commit failed: {commit_errors}")
+
+def run_consumer(settings: ConsumerSettings, handler: MessageHandler) -> None:
+    """Consume every partition until shutdown; no group is joined and offsets are not committed."""
+    try:
+        from kafka import KafkaConsumer
+    except ImportError as exc:
+        raise RuntimeError("Kafka support is optional; install kafka-python first") from exc
+
+    consumer = KafkaConsumer(**settings.client_config())
+    try:
+        partitions = _partitions_for_topics(consumer, settings.topics)
+        consumer.assign(partitions)
+        if settings.offset_reset == "earliest":
+            consumer.seek_to_beginning(*partitions)
+        else:
+            consumer.seek_to_end(*partitions)
+        log.info(
+            "Kafka consumer assigned %d partition(s) for %s without a group; offsets are not committed",
+            len(partitions),
+            ", ".join(settings.topics),
+        )
+        while not _stop.is_set():
+            for records in consumer.poll(timeout_ms=1000).values():
+                for message in records:
+                    handler(_to_record(message))
     finally:
         consumer.close()
 

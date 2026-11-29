@@ -67,7 +67,6 @@ Set these values in the root `.env` file before starting the simulation:
 ```dotenv
 KAFKA_BOOTSTRAP_SERVERS=localhost:9092
 KAFKA_TOPICS=vehicle.telemetry
-SIMULATION_KAFKA_TOPIC=vehicle.telemetry
 SIMULATION_VEHICLE_IDS=<uuid-1>,<uuid-2>,<uuid-3>,<uuid-4>,<uuid-5>
 SIMULATION_ROUTE_ID=mumbai-thane
 SIMULATION_SPEED_KPH=42
@@ -77,10 +76,10 @@ SIMULATION_TELEMETRY_INTERVAL_SECONDS=1
 The five IDs must already exist in the backend and should be dedicated test
 vehicles. `SIMULATION_ROUTE_ID` accepts one of `mumbai-thane`, `navi-panvel`,
 `mumbai-pune`, `pune-lonavala`, `pune-nashik`, or `nashik-sinnar`; it defaults
-to `mumbai-thane`. The backend consumer must subscribe to the producer topic
-through `KAFKA_TOPICS`. Optional SASL/SSL variables are shared with the backend
-consumer. The simulation loads `.env` on startup and shows **LOCAL ONLY** when
-Kafka settings or the five UUIDs are missing. See
+to `mumbai-thane`. The producer publishes to the single topic named by `KAFKA_TOPICS`,
+the same variable the backend consumer uses. Optional SASL/SSL variables are
+shared with the backend consumer. The simulation loads `.env` on startup and shows
+**LOCAL ONLY** when Kafka settings or the five UUIDs are missing. See
 [`backend/TELEMETRY_FORMAT.md`](../backend/TELEMETRY_FORMAT.md) for the event
 contract. `SIMULATION_SPEED_KPH` sets the baseline speed; the five vehicles
 use fixed offsets of −4, −2, 0, +2, and +4 km/h so the two vehicles at the

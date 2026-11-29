@@ -4,7 +4,7 @@ Set `KAFKA_MESSAGE_HANDLER` only when replacing the built-in fleet event handler
 
 ## Vehicle telemetry
 
-The simulation publishes one value per vehicle update to `SIMULATION_KAFKA_TOPIC` (default `vehicle.telemetry`). Configure the backend consumer's `KAFKA_TOPICS` to include that topic. The simulation's `POST /api/telemetry` HTTP ingress accepts `{ "events": [ ...five vehicle events... ] }`, then publishes five separate Kafka values, one per vehicle. Coordinates use decimal WGS84 latitude/longitude; `lon` is longitude. `vehicle_id` must identify a vehicle already registered in the backend.
+The simulation publishes one value per vehicle update to the single topic named by `KAFKA_TOPICS`; the backend consumer reads the same `KAFKA_TOPICS` value. The simulation's `POST /api/telemetry` HTTP ingress accepts `{ "events": [ ...five vehicle events... ] }`, then publishes five separate Kafka values, one per vehicle. Coordinates use decimal WGS84 latitude/longitude; `lon` is longitude. `vehicle_id` must identify a vehicle already registered in the backend.
 
 ```json
 {

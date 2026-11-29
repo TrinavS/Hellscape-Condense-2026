@@ -51,14 +51,14 @@ Automatic request batching defaults to two seconds. Set `DISPATCH_BATCH_WINDOW_S
 
 ### Kafka
 
-Configure the producer and consumer with `KAFKA_BOOTSTRAP_SERVERS`. Set `SIMULATION_KAFKA_TOPIC` for the producer and include the same topic in the backend's comma-separated `KAFKA_TOPICS`. Set `SIMULATION_VEHICLE_IDS` to five existing backend UUIDs reserved for simulation. Optional settings include `KAFKA_GROUP_ID`, `KAFKA_AUTO_OFFSET_RESET`, and SASL/SSL variables described in `backend/src/services/kafka_consumer.py`. Leave `KAFKA_MESSAGE_HANDLER` unset to use the built-in fleet event handler. Unknown/non-JSON records are logged and ignored; invalid recognized events are not silently applied.
+Configure the producer and consumer with the same `KAFKA_*` variables: `KAFKA_BOOTSTRAP_SERVERS`, `KAFKA_TOPICS`, and the optional SASL/SSL settings. `KAFKA_TOPICS` must name one topic for the simulation producer (and may list several topics or patterns for the backend consumer). Set `SIMULATION_VEHICLE_IDS` to five existing backend UUIDs reserved for simulation. Optional settings include `KAFKA_AUTO_OFFSET_RESET` and SASL/SSL variables described in `backend/src/services/kafka_consumer.py`. Leave `KAFKA_MESSAGE_HANDLER` unset to use the built-in fleet event handler. Unknown/non-JSON records are logged and ignored; invalid recognized events are not silently applied.
 
 Supported event types are:
 
 - `vehicle.telemetry`: registered vehicle ID, location, moving/speed fields, status, and optional trip lifecycle update.
 - `dispatch.request`: request ID, load, pickup/drop-off place names or coordinates, and priority.
 
-See [backend/TELEMETRY_FORMAT.md](backend/TELEMETRY_FORMAT.md) for full payloads. The consumer is started by the backend entry point when broker and topic settings are present. Keep API keys, broker credentials, and database credentials out of source control.
+See [backend/TELEMETRY_FORMAT.md](backend/TELEMETRY_FORMAT.md) for full payloads. The consumer is started by the backend entry point when broker and topic settings are present. It reads every partition directly without joining a consumer group, so no group ACL is needed; offsets are not committed, so each start replays from `KAFKA_AUTO_OFFSET_RESET` (earliest by default) and each running instance sees all partitions. Keep API keys, broker credentials, and database credentials out of source control.
 
 ## Run the backend
 
