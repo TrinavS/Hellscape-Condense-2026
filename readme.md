@@ -1,33 +1,82 @@
-# Wayfinder Fleet Intelligence
+# Wayfinder Fleet Operations
 
-Wayfinder is a fleet operations dashboard for reviewing vehicles, drivers, trips, route activity, and fuel costs. The repository contains a Next.js frontend, a Flask application scaffold, and a C++17 fleet optimization engine exposed through pybind11.
-
-> **Project status:** the current dashboard is a frontend demo using sample fleet records. The costing workspace stores its editable assumptions and fill-up history in the browser. The Flask entry point currently registers only the test route. Connect and validate a production data source before treating dashboard values as live fleet or accounting data.
+Wayfinder is a fleet operations dashboard with a Flask/MongoDB backend, a C++17 dispatch optimizer, a live simulation map, Kafka ingestion, and an ORS-based route/geocoding integration. Operators can dispatch trips manually or submit incoming requests for automatic batched assignment.
 
 ## Features
 
-- Fleet overview with operational summary cards, schedule, and a stylized regional map.
-- Vehicle, driver, trip, and role-preview screens with local demo interactions.
-- Costing workspace with EV, petrol, diesel, and CNG scenarios; editable unit prices and efficiencies; trip cost estimates; and a fill-up log that calculates measured mileage, unit price, and cost per kilometre.
-- Light and dark themes, responsive layouts, and sidebar navigation.
-- C++17 engine for capacity-aware assignment, rectangular optimal assignment, unassigned delivery reporting, and pickup/drop-off route ordering.
-- Native C++ checks and an optional assignment benchmark.
-
-## Technology
-
-- Frontend: Next.js App Router, React, TypeScript, CSS Modules, Tailwind CSS.
-- Backend scaffold: Flask, MongoEngine, PyMongo.
-- Optimization engine: C++17, pybind11, and CMake.
+- Vehicle and driver directories with role-protected backend operations.
+- Manual trip assignment using the C++ fleet engine, which selects available vehicles and compatible drivers.
+- Automatic dispatch for queued requests, with a configurable batching window and retries when resources become available.
+- Request lifecycle tracking: `RECEIVED`, `PLANNED`, `ASSIGNED`, `ACTIVE`, `COMPLETED`, and `BLOCKED`, including reasons such as `NO_DRIVER`.
+- Place-name trip entry. The backend resolves pickup and drop-off names with OpenRouteService (ORS), then uses the resulting coordinates for assignment and route calculation.
+- ORS road geometry, route distance and estimated duration, plus reverse-geocoded place labels when configured.
+- Kafka consumption of vehicle GPS/status events and dispatch requests. Vehicle telemetry updates backend locations and is forwarded to the map viewer.
+- Control center for active work, upcoming assignments, blocked requests, and fleet alerts; operators can retry blocked requests, start/complete trips, or use manual assignment.
+- Maintenance scheduling and status updates. Vehicles under active maintenance are excluded from dispatch.
+- Fleet map viewer using the generated regional network as its backdrop and backend-supplied vehicle positions and saved routes.
+- Costing workspace for fuel and energy estimates. Its editable assumptions and fill-up history remain in browser local storage.
 
 ## Repository layout
 
 ```text
 backend/
-  core/                  C++ fleet engine, bindings, native checks, benchmark
-  src/                   Flask routes, models, and database module
+  __main__.py                 Flask application entry point
+  src/routes/                 Authenticated fleet, trip, maintenance, costing, and dashboard APIs
+  src/models/                 MongoEngine models, including telemetry and dispatch requests
+  src/services/               C++ engine adapter, automatic dispatch, Kafka, and ORS clients
+  core/                       C++ fleet optimizer and pybind11 bindings
+  TELEMETRY_FORMAT.md         Kafka event schema and examples
 frontend/
-  app/                   Next.js dashboard and costing workspace
+  app/                        Next.js dashboard and backend API proxy
+simulation/
+  __main__.py                 Flask simulation/map service on port 6060
+  static/network/             Generated map network artifacts
 ```
+
+## Configuration
+
+Create an untracked `.env` file in the repository root. Start from `.env.example` and provide at least:
+
+```dotenv
+DB_URI=mongodb://...
+JWT_SECRET_KEY=use-a-long-random-secret
+OPENROUTESERVICE_API_KEY=your-ors-key
+```
+
+The ORS API key is used by the backend only. Place-name lookup and road directions require a valid key and available account quota. The route profile defaults to `driving-hgv`; set `OPENROUTESERVICE_PROFILE=driving-car` if that profile is appropriate for your ORS account. ORS estimates are not live-traffic ETAs.
+
+Automatic request batching defaults to two seconds. Set `DISPATCH_BATCH_WINDOW_SECONDS` to adjust it. Other ORS base URL settings are documented in `.env.example`.
+
+### Kafka
+
+Configure the consumer with `KAFKA_BOOTSTRAP_SERVERS` and comma-separated `KAFKA_TOPICS`. Optional settings include `KAFKA_GROUP_ID`, `KAFKA_AUTO_OFFSET_RESET`, and SASL/SSL variables described in `backend/src/services/kafka_consumer.py`. Leave `KAFKA_MESSAGE_HANDLER` unset to use the built-in fleet event handler. Unknown/non-JSON records are logged and ignored; invalid recognized events are not silently applied.
+
+Supported event types are:
+
+- `vehicle.telemetry`: registered vehicle ID, location, moving/speed fields, status, and optional trip lifecycle update.
+- `dispatch.request`: request ID, load, pickup/drop-off place names or coordinates, and priority.
+
+See [backend/TELEMETRY_FORMAT.md](backend/TELEMETRY_FORMAT.md) for full payloads. The consumer is started by the backend entry point when broker and topic settings are present. Keep API keys, broker credentials, and database credentials out of source control.
+
+## Run the backend
+
+Install Python dependencies and build the C++ extension first. From the repository root:
+
+```bash
+python -m pip install -r requirements.txt
+python -m backend
+```
+
+The backend listens on port `6050`. MongoDB and `JWT_SECRET_KEY` must be configured. The C++ optimizer must be importable from `backend/core/build` or the path selected by `FLEET_ENGINE_PATH`.
+
+### Manual and automatic dispatch
+
+- The dashboard's Trips page provides manual optimization and assignment.
+- The Control Center accepts place names and queues requests for batched automatic assignment.
+- Authenticated `POST /api/trip/requests` accepts one request or a `{ "requests": [...] }` batch. Place endpoints can be `{ "place": "Indiranagar, Bengaluru" }` or coordinate objects.
+- The Kafka `dispatch.request` event uses the same place-name or coordinate format.
+- Blocked requests remain visible with their engine reason. They can be retried manually or automatically when relevant fleet resources become available.
+- Managers and administrators can start and complete assigned trips from the Trips page. Completion releases eligible reserved capacity and driver resources.
 
 ## Run the frontend
 
@@ -39,52 +88,41 @@ npm ci
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). For a production build, run `npm run build`, then `npm run start`.
+Open [http://localhost:3000](http://localhost:3000). The frontend proxies API calls to `http://127.0.0.1:6050` by default; set `BACKEND_API_URL` to override it. For the standalone simulation viewer, set `NEXT_PUBLIC_SIMULATION_URL` if it is not at `http://127.0.0.1:6060`.
 
-### Costing calculations
+## Run the simulation map
 
-Trip estimates use the distance recorded on each trip and the assigned vehicle's fuel type:
-
-- Energy required = trip distance ÷ efficiency.
-- Estimated fuel expense = energy required × price per unit.
-- Cost per kilometre = price per unit ÷ efficiency.
-- Measured mileage from a fill-up = distance since last fill ÷ energy added.
-- Actual unit price = amount paid ÷ energy added.
-- Actual cost per kilometre = amount paid ÷ distance.
-
-The starting rates and efficiencies are editable planning examples, not live market prices. The fill-up form can optionally apply its measured price and mileage to that fuel type's estimates. These settings and entries are saved to browser local storage and are not shared across devices or written to MongoDB.
-
-## Build and check the C++ engine
-
-Requirements: a C++17 compiler and CMake. Building the Python module additionally requires Python development headers and pybind11 installed in the selected environment.
-
-From the repository root on Fedora/Linux, using the project virtual environment:
+From the repository root:
 
 ```bash
-./venv/bin/python -m pip install pybind11
+python -m simulation
+```
+
+The viewer listens on port `6060`. The dashboard embeds it and sends the authenticated backend fleet snapshot to the map using a window message. The map displays registered vehicle positions, telemetry movement/speed when available, and saved trip road geometry. Without saved ORS geometry it falls back to the planned stop path.
+
+## Build the C++ engine
+
+Requirements: a C++17 compiler, CMake, Python development headers, and pybind11.
+
+```bash
+python -m pip install pybind11
 cmake -S backend/core -B backend/core/build \
   -DBUILD_PYTHON_BINDINGS=ON \
   -DBUILD_ENGINE_TESTS=ON \
   -DBUILD_ENGINE_BENCHMARKS=ON \
-  -Dpybind11_DIR="$(./venv/bin/python -m pybind11 --cmakedir)"
+  -Dpybind11_DIR="$(python -m pybind11 --cmakedir)"
 cmake --build backend/core/build -j
-ctest --test-dir backend/core/build --output-on-failure
-./backend/core/build/assignment_bench
 ```
 
-To build only the native C++ checks and skip Python bindings, configure with `-DBUILD_PYTHON_BINDINGS=OFF`. The benchmark target is optional and is enabled with `-DBUILD_ENGINE_BENCHMARKS=ON`.
+Native checks and the optional benchmark can be run with `ctest --test-dir backend/core/build --output-on-failure` and `backend/core/build/assignment_bench`.
 
-## Backend status
+## Access control and operational notes
 
-The Flask entry point is `backend/__main__.py` and uses port `6050` in debug mode. It currently registers `/api/test` only. The database module expects `DB_URI` and connects MongoEngine and PyMongo, but the app entry point does not initialize or register the database-backed vehicle, driver, or trip API as a production service. Configure and verify database access before using those modules; never commit credentials.
-
-## Data and security notes
-
-- Dashboard records are sample frontend state; they are not fetched from the Flask application.
-- The map is a visual preview and does not use a GPS provider or live telemetry.
-- Browser role previews are for interface demonstration only. Enforce authorization in the backend before deployment.
-- Costing inputs are estimates until replaced with verified fleet and supplier data. They are not an accounting ledger.
-- Store secrets in environment variables or a local, untracked `.env` file. Do not publish database URIs, passwords, or API keys.
+- Backend endpoints enforce role-based permissions. The frontend hides management actions that are not available to the signed-in role; backend authorization remains authoritative.
+- Vehicle telemetry is accepted only for vehicle IDs already registered in the backend.
+- The generated simulation network is synthetic; ORS route geometry is separate from that backdrop.
+- ORS requests are made by the backend. Geocoding or directions failures are surfaced to place-name intake or logged for routing, respectively; no guessed coordinates are substituted.
+- Costing rates and efficiencies are planning assumptions, not live market prices or an accounting ledger. Costing preferences and fill-up history are stored in browser local storage, not MongoDB.
 
 ## License
 
