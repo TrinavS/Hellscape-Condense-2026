@@ -8,6 +8,9 @@
 // delivery
 #include "../delivery/Delivery.hpp"
 
+// driver
+#include "../driver/Driver.hpp"
+
 // std
 #include <memory>
 #include <utility>
@@ -25,12 +28,32 @@ namespace algo {
           maxAssignmentRounds{assignmentRounds} {}
 
     types::FleetPlan FleetManagement::optimize(const std::vector<vehicle::Vehicle*>& vehicles, const std::vector<delivery::Delivery*>& deliveries) const {
+        return optimizeInternal(vehicles, deliveries, nullptr);
+    }
+
+    types::FleetPlan FleetManagement::optimize(
+        const std::vector<vehicle::Vehicle*>& vehicles,
+        const std::vector<delivery::Delivery*>& deliveries,
+        const std::vector<driver::Driver*>& drivers) const {
+        return optimizeInternal(vehicles, deliveries, &drivers);
+    }
+
+    types::FleetPlan FleetManagement::optimizeInternal(
+        const std::vector<vehicle::Vehicle*>& vehicles,
+        const std::vector<delivery::Delivery*>& deliveries,
+        const std::vector<driver::Driver*>* drivers) const {
 
         types::FleetPlan plan;
         AssignmentCal assignmentOptimizer({}, distanceCalculator, maxAssignmentRounds);
 
         // give deliveries to vehicles
-        plan = assignmentOptimizer.optimizePlan(vehicles, deliveries);
+        plan = drivers
+            ? assignmentOptimizer.optimizePlan(vehicles, deliveries, *drivers)
+            : assignmentOptimizer.optimizePlan(vehicles, deliveries);
+
+        std::unordered_map<int, int> driverByVehicle;
+        for (const auto& driverAssignment : plan.driverAssignments)
+            driverByVehicle[driverAssignment.getVehicleId()] = driverAssignment.getDriverId();
 
         // grouping assigned deliveries by vehicle
         std::unordered_map<int, std::vector<delivery::Delivery*>> vehicleDeliveries;
@@ -57,6 +80,8 @@ namespace algo {
 
             types::VehicleRoute route;
             route.vehicleId = vehicle->getId();
+            const auto driverIt = driverByVehicle.find(vehicle->getId());
+            route.driverId = driverIt == driverByVehicle.end() ? -1 : driverIt->second;
             route.stops = routeOptimizer->optimize(*vehicle, it->second);
 
             plan.routes.push_back(std::move(route));
