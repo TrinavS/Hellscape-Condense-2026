@@ -58,7 +58,7 @@ class SimulationSettings:
         speed_kph, speed_error = _positive_float_from_env("SIMULATION_SPEED_KPH", 42.0)
         interval, interval_error = _positive_float_from_env("SIMULATION_TELEMETRY_INTERVAL_SECONDS", 1.0)
         bootstrap_servers = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "").strip()
-        topic = os.getenv("SIMULATION_KAFKA_TOPIC", "vehicle.telemetry").strip()
+        topic = os.getenv("KAFKA_TOPICS", "vehicle.telemetry").strip()
         route_id = os.getenv("SIMULATION_ROUTE_ID", "mumbai-thane").strip() or "mumbai-thane"
 
         username = os.getenv("KAFKA_SASL_USERNAME")
@@ -70,7 +70,7 @@ class SimulationSettings:
         if not bootstrap_servers:
             errors.append("KAFKA_BOOTSTRAP_SERVERS is not configured.")
         if not topic:
-            errors.append("SIMULATION_KAFKA_TOPIC cannot be empty.")
+            errors.append("KAFKA_TOPICS cannot be empty.")
         if bool(username) != bool(password):
             errors.append("KAFKA_SASL_USERNAME and KAFKA_SASL_PASSWORD must be set together.")
         if username and not mechanism:
