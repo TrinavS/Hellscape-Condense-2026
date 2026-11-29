@@ -75,7 +75,7 @@ def get_drivers():
         }
     }, 200
 
-@driver_bp.delete("/<vehicle_id>")
+@driver_bp.delete("/<driver_id>")
 @role_required("ADMIN", "MANAGER", "HR")
 def delete_vehicle(driver_id):
     try:
