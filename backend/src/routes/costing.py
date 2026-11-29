@@ -18,7 +18,7 @@ UNITS = {
 
 
 @costing_bp.post("/fuel-logs")
-@role_required("ADMIN", "MANAGER")
+@role_required("ADMIN", "MANAGER", "ACCOUNTANT")
 def add_fuel_log():
     data = request.get_json(silent=True) or {}
 
@@ -138,7 +138,7 @@ def get_fuel_logs():
     }), 200
 
 @costing_bp.delete("/fuel-logs/<log_id>")
-@role_required("ADMIN", "MANAGER")
+@role_required("ADMIN", "MANAGER", "ACCOUNTANT")
 def delete_fuel_log(log_id):
     try:
         log = FuelLog.objects(log_id=UUID(log_id)).first()

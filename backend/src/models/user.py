@@ -4,7 +4,7 @@ from mongoengine import Document, UUIDField, StringField
 ROLES = ("ADMIN", "MANAGER", "ACCOUNTANT", "HR")
 
 # ADMIN=all access
-# Accountant=read only access of analytics
+# Accountant=read only access of analytics, and read and write access of costing
 # Manager=read and write vehicles and trips
 # HR= read and wirte of drivers
 
