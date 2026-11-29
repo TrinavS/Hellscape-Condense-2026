@@ -16,7 +16,7 @@ export function toVehicle(vehicle: BackendVehicle): Vehicle {
     id: vehicle.vehicle_id,
     name: vehicle.vehicle_model,
     model: vehicle.vehicle_model,
-    plate: "—",
+    plate: vehicle.registration_id || "—",
     status: mapVehicleStatus(vehicle.status),
     fuel: mapFuelType(vehicle.fuel_type),
     requiredLicenseType: vehicle.required_license_type,

@@ -1,6 +1,7 @@
 export type BackendVehicle = {
   vehicle_id: string;
   vehicle_model: string;
+  registration_id?: string | null;
   max_capacity: number;
   status: string;
   fuel_type: string;

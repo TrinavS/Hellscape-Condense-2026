@@ -1,5 +1,6 @@
 from flask import Blueprint, request
 from uuid import UUID
+from mongoengine.errors import NotUniqueError
 
 from ..utils.permissions import role_required
 
@@ -24,15 +25,21 @@ def add_vehicle():
     data = request.get_json()
     if not data: return {"status": "failed"}, 400
     model = data.get("vehicle_model")
+    registration_id = str(data.get("registration_id") or "").strip().upper()
     max_capacity = data.get("max_capacity")
     status = data.get("status")
     fuel_type = data.get("fuel_type")
     required_license_type = str(data.get("required_license_type") or "HMV").upper()
 
     if not model: return {"status": "No Model"}, 400
+    if not registration_id: return {"status": "No registration ID"}, 400
+    if len(registration_id) > 64: return {"status": "Registration ID must be 64 characters or fewer"}, 400
     if not max_capacity: return {"status": "No max capacity"}, 400
     if not status: return {"status": "No status"}, 400
     if not fuel_type: return {"status": "No fuel type"}, 400
+
+    if Vehicle.objects(registration_id=registration_id).first():
+        return {"status": "failed", "message": "A vehicle with this registration ID already exists"}, 409
 
     try:
         place = str(data.get("place") or "").strip()
@@ -49,6 +56,7 @@ def add_vehicle():
         if not location: return {"status": "No location"}, 400
         dataset = Vehicle(
             vehicle_model=model,
+            registration_id=registration_id,
             max_capacity=max_capacity,
             status=status,
             fuel_type=fuel_type,
@@ -64,11 +72,17 @@ def add_vehicle():
         return {
             "status": "success",
             "vehicle_id": str(dataset.vehicle_id),
+            "registration_id": dataset.registration_id,
             "location": {"lat": location[1], "lon": location[0]},
             "location_label": location_label,
             "message": "Gaadi added"
         }, 200
 
+    except NotUniqueError:
+        return {
+            "status": "failed",
+            "message": "A vehicle with this registration ID or model already exists"
+        }, 409
     except Exception as e:
         return{
             "status": "failed",

@@ -23,19 +23,20 @@ export default function VehiclesPage() {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const name = String(data.get("model") || "New fleet vehicle");
+    const registrationId = String(data.get("registration_id") || "").trim().toUpperCase();
     const fuelType = String(data.get("fuel_type") || "DIESEL");
     const requiredLicenseType = String(data.get("required_license_type") || "HMV");
     const status = String(data.get("status") || "AVAILABLE");
     const maxCapacity = Number(data.get("capacity"));
     const place = String(data.get("place") || "").trim();
     try {
-      const result = await backendRequest<{ vehicle_id: string; location: { lat: number; lon: number } }>("api/vehicle/add", {
+      const result = await backendRequest<{ vehicle_id: string; registration_id: string; location: { lat: number; lon: number } }>("api/vehicle/add", {
         method: "POST",
-        body: JSON.stringify({ vehicle_model: name, max_capacity: maxCapacity, status, fuel_type: fuelType, required_license_type: requiredLicenseType, place }),
+        body: JSON.stringify({ vehicle_model: name, registration_id: registrationId, max_capacity: maxCapacity, status, fuel_type: fuelType, required_license_type: requiredLicenseType, place }),
       });
-      const vehicle = toVehicle({ vehicle_id: result.vehicle_id, vehicle_model: name, max_capacity: maxCapacity, status, fuel_type: fuelType, required_license_type: requiredLicenseType } as any);
+      const vehicle = toVehicle({ vehicle_id: result.vehicle_id, vehicle_model: name, registration_id: result.registration_id, max_capacity: maxCapacity, status, fuel_type: fuelType, required_license_type: requiredLicenseType } as any);
       setVehicles(prev => [...prev, vehicle]);
-      setBackendVehicles(prev => [...prev, { vehicle_id: result.vehicle_id, vehicle_model: name, max_capacity: maxCapacity, status, fuel_type: fuelType, required_license_type: requiredLicenseType, location: result.location }]);
+      setBackendVehicles(prev => [...prev, { vehicle_id: result.vehicle_id, vehicle_model: name, registration_id: result.registration_id, max_capacity: maxCapacity, status, fuel_type: fuelType, required_license_type: requiredLicenseType, location: result.location }]);
       setModalOpen(false); setQuery(""); setFilter("All statuses");
       notify(`${name} saved to the fleet backend`);
     } catch (error) {
@@ -89,10 +90,11 @@ export default function VehiclesPage() {
       <form className="modal-card" role="dialog" aria-modal="true" aria-labelledby="vehicle-modal-title" onSubmit={addVehicle}>
         <div className="modal-head"><div><span className="modal-icon"><Icon name="truck" /></span><div><h2 id="vehicle-modal-title">Add a vehicle</h2><p>Save a vehicle using the backend fleet fields.</p></div></div><button type="button" className="icon-button" onClick={() => setModalOpen(false)} aria-label="Close dialog"><Icon name="close" /></button></div>
         <label>Vehicle model<input name="model" placeholder="e.g. Tata Prima 5530.S" required autoFocus /></label>
+        <label>Registration ID<input name="registration_id" placeholder="e.g. MH 02 AB 1234" required /></label>
         <div className="form-row"><label>Max capacity (kg)<input name="capacity" type="number" min="1" step="1" placeholder="e.g. 16000" required /></label><label>Fuel type<select name="fuel_type" defaultValue="DIESEL"><option value="DIESEL">Diesel</option><option value="PETROL">Petrol</option><option value="CNG">CNG</option><option value="EV">Electric</option></select></label></div>
         <div className="form-row"><label>Required driver licence<select name="required_license_type" defaultValue="HMV"><option value="LMV">LMV</option><option value="HMV">HMV</option><option value="TRANS">TRANS</option><option value="MCWG">MCWG</option></select></label><label>Status<select name="status" defaultValue="AVAILABLE"><option value="AVAILABLE">Available</option><option value="ON_DELIVERY">On delivery</option><option value="MAINTENANCE">Maintenance</option></select></label></div>
         <label>Location / place<input name="place" placeholder="e.g. Andheri, Mumbai" required /></label>
-        <div className="modal-note"><Icon name="pin" size={15} /> The backend resolves this place to map coordinates. Registration numbers and live fuel levels are not stored by this API.</div>
+        <div className="modal-note"><Icon name="pin" size={15} /> The backend geocodes this place and saves the registration ID with the vehicle.</div>
         <div className="modal-actions"><button type="button" className="button-secondary" onClick={() => setModalOpen(false)}>Cancel</button><button className="button-primary" type="submit"><Icon name="plus" size={16} />Add vehicle</button></div>
       </form>
     </div>}

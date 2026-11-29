@@ -27,6 +27,7 @@ class Vehicle(Document):
 
     vehicle_id = UUIDField(primary_key=True, default=uuid.uuid4)
     vehicle_model = StringField(max_length=255, required=True, unique=True)
+    registration_id = StringField(max_length=64, unique=True, sparse=True)
     max_capacity = IntField(required=True, min_value=0)
     status = StringField(required=True, choices=STATUSES)
     fuel_type = StringField(required=True, choices=FUEL_TYPES)
@@ -57,6 +58,7 @@ class Vehicle(Document):
         return {
             "vehicle_id": str(self.vehicle_id),
             "vehicle_model": self.vehicle_model,
+            "registration_id": self.registration_id,
             "max_capacity": self.max_capacity,
             "status": self.status,
             "fuel_type": self.fuel_type,

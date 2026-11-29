@@ -23,7 +23,7 @@ export function FleetTable({
   sort?: () => void;
   sortAsc?: boolean;
 }) {
-  const exportVehicles = () => downloadCsv("wayfinder-vehicles.csv", ["Vehicle ID", "Name", "Model", "Registration", "Status", "Powertrain", "Fuel or battery level", "Capacity", "Driver", "Route"], vehicles.map(v => [v.id, v.name, v.model, v.plate, v.status, v.fuel, v.level == null ? "Not reported" : `${v.level}%`, v.capacity, v.driver, v.route]));
+  const exportVehicles = () => downloadCsv("wayfinder-vehicles.csv", ["Vehicle ID", "Name", "Model", "Registration ID", "Status", "Powertrain", "Fuel or battery level", "Capacity", "Driver", "Route"], vehicles.map(v => [v.id, v.name, v.model, v.plate, v.status, v.fuel, v.level == null ? "Not reported" : `${v.level}%`, v.capacity, v.driver, v.route]));
   const toolbarActions = <div className="table-actions">
     {standalone && <button className="button-secondary compact" onClick={exportVehicles}>Export CSV</button>}
     {standalone && canManage && <button className="button-primary compact" onClick={onView}><Icon name="plus" size={16} />Add vehicle</button>}
@@ -44,7 +44,7 @@ export function FleetTable({
           <tr>
             <th>VEHICLE / MODEL</th>
             <th>VEHICLE ID</th>
-            <th>REGISTRATION</th>
+            <th>REGISTRATION ID</th>
             <th aria-sort={sortAsc ? "ascending" : "descending"}>
               <button className="sort-button" aria-label={`Sort vehicles by name ${sortAsc ? "descending" : "ascending"}`} onClick={sort}>
                 VEHICLE NAME <span aria-hidden="true">{sortAsc ? "↑" : "↓"}</span>
