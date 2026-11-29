@@ -825,6 +825,7 @@ button:disabled {
 .overview-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.57fr) minmax(310px, 1fr);
+  align-items: start;
   gap: 14px;
   margin-bottom: 15px
 }
@@ -1155,7 +1156,23 @@ button:disabled {
 }
 
 .schedule-panel {
-  padding: 16px 15px 0
+  min-width: 0;
+  align-self: start;
+  padding: 16px 15px 14px
+}
+
+.schedule-panel .panel-heading>div,
+.schedule-info {
+  min-width: 0
+}
+
+.schedule-panel .panel-title {
+  flex-wrap: wrap;
+  font-size: 16px
+}
+
+.schedule-panel .panel-heading p {
+  font-size: 12px
 }
 
 .more-button {
@@ -1174,12 +1191,13 @@ button:disabled {
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 12px 0;
+  padding: 9px 0;
   border-bottom: 1px solid var(--line);
   margin-top: 5px
 }
 
 .calendar-day {
+  flex: 0 0 35px;
   height: 35px;
   width: 35px;
   display: grid;
@@ -1192,7 +1210,8 @@ button:disabled {
 }
 
 .schedule-date>span:nth-child(2) {
-  flex: 1
+  flex: 1;
+  min-width: 0
 }
 
 .schedule-date strong,
@@ -1202,17 +1221,20 @@ button:disabled {
 
 .schedule-date strong {
   font-size: 10px;
-  color: var(--charcoal)
+  color: var(--charcoal);
+  overflow-wrap: anywhere
 }
 
 .schedule-date small {
   margin-top: 3px;
   color: #88949a;
-  font-size: 9px
+  font-size: 9px;
+  overflow-wrap: anywhere
 }
 
 .schedule-date-picker {
   position: relative;
+  flex: 0 0 auto;
   margin-left: auto
 }
 
@@ -1220,7 +1242,8 @@ button:disabled {
   min-height: 32px;
   height: 32px;
   padding: 0 11px;
-  cursor: pointer
+  cursor: pointer;
+  white-space: nowrap
 }
 
 .schedule-date-menu {
@@ -1272,10 +1295,18 @@ button:disabled {
 }
 
 .schedule-empty {
-  padding: 18px 6px;
+  box-sizing: border-box;
+  grid-column: 1 / -1;
+  margin: 10px 0;
+  padding: 13px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  background: var(--soft);
   color: var(--muted);
   font-size: 10px;
-  line-height: 1.5
+  line-height: 1.5;
+  text-align: center;
+  overflow-wrap: anywhere
 }
 
 .schedule-list {
@@ -1284,7 +1315,7 @@ button:disabled {
 
 .schedule-item {
   display: grid;
-  grid-template-columns: 39px 12px 1fr;
+  grid-template-columns: 39px 12px minmax(0, 1fr);
   gap: 7px;
   min-height: 37px;
   align-items: start;
@@ -1339,26 +1370,33 @@ button:disabled {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 5px
+  gap: 5px;
+  min-width: 0
 }
 
 .schedule-info strong {
+  min-width: 0;
+  flex: 1;
   font-size: 9px;
   font-weight: 600;
   color: var(--charcoal);
-  white-space: nowrap
+  white-space: normal;
+  overflow-wrap: anywhere
 }
 
 .schedule-info p {
   margin: 3px 0 0;
   color: #89959b;
-  font-size: 8px
+  font-size: 8px;
+  overflow-wrap: anywhere
 }
 
 .schedule-tag {
+  flex: 0 0 auto;
   font-size: 7px;
   font-weight: 700;
-  letter-spacing: .25px
+  letter-spacing: .25px;
+  white-space: nowrap
 }
 
 .tag-teal {
@@ -2462,13 +2500,11 @@ tbody tr:hover {
   }
 
   .schedule-list {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    column-gap: 12px
+    display: block
   }
 
   .schedule-item:nth-child(2) .schedule-rail {
-    border-left-color: transparent
+    border-left-color: #dbe5e9
   }
 
   .full-map-list {
