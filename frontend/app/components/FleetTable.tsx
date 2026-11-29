@@ -37,7 +37,7 @@ export function FleetTable({
       </div>
       {!standalone && <button className="subtle-button" onClick={onView}>All vehicles <Icon name="arrow" size={15} /></button>}
     </div>
-    {standalone && <TableToolbar query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} filters={["All statuses", "Available", "On trip", "Maintenance"]} action={toolbarActions} />}
+    {standalone && <TableToolbar query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} filters={["All statuses", "Available", "On trip", "Maintenance"]} action={toolbarActions} placeholder="Search vehicles by name, model or ID..." />}
     <div className="table-scroll">
       <table>
         <thead>

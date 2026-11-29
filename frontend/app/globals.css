@@ -583,3 +583,24 @@ body:has(.app-frame.theme-dark){background:#000!important}.app-frame.theme-dark,
 .date-chip { display: inline-flex; align-items: center; gap: 8px; padding: 10px 14px; font-size: 14px; color: var(--muted); }
 .heading-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 @media (max-width: 700px) { .table-pagination { flex-direction: column; align-items: stretch; } .table-pagination > div { justify-content: flex-end; } }
+
+/* Keep the search input visually inside its single bordered search control. */
+.table-toolbar .search-box { min-width: 0; }
+.table-toolbar .search-box > svg { flex: 0 0 auto; }
+.app-frame .table-toolbar .search-box input:not([type="checkbox"]) {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.table-toolbar .search-box input:focus {
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+}
+.table-toolbar .search-box:focus-within {
+  border-color: var(--ocean);
+  box-shadow: 0 0 0 3px #247ba01f;
+}
