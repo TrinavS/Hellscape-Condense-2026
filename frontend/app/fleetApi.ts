@@ -29,6 +29,18 @@ export type BackendTrip = {
   created_at?: string | null;
 };
 
+export type BackendFuelLog = {
+  log_id: string;
+  vehicle_id: string;
+  fuel_type: string;
+  quantity: number;
+  unit: string;
+  amount_paid: number;
+  price_per_unit: number;
+  odometer_km: number | null;
+  filled_at: string;
+};
+
 export type AssignmentResponse = {
   status: "success";
   reserved: boolean;
@@ -143,6 +155,29 @@ export async function getDrivers() {
 export async function getTrips() {
   const response = await backendRequest<{ trips: BackendTrip[] }>("api/trip/?limit=100");
   return response.trips ?? [];
+}
+
+export async function deleteVehicle(vehicleId: string) {
+  return backendRequest<{ status: "success"; message: string }>(`api/vehicle/${encodeURIComponent(vehicleId)}`, { method: "DELETE" });
+}
+
+export async function deleteDriver(driverId: string) {
+  return backendRequest<{ status: "success"; message: string }>(`api/drivers/${encodeURIComponent(driverId)}`, { method: "DELETE" });
+}
+
+export async function getFuelLogs(period: 7 | 30 | 90 | 365 = 365) {
+  return backendRequest<{ count: number; total_quantity: number; total_spent: number; records: BackendFuelLog[] }>(`api/costing/fuel-logs?period=${period}`);
+}
+
+export async function addFuelLog(input: { vehicle_id: string; quantity: number; amount_paid: number; odometer_km: number }) {
+  return backendRequest<{ status: "success"; message: string; record: BackendFuelLog }>("api/costing/fuel-logs", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteFuelLog(logId: string) {
+  return backendRequest<{ status: "success"; message: string }>(`api/costing/fuel-logs/${encodeURIComponent(logId)}`, { method: "DELETE" });
 }
 
 export function getEngineStatus() {

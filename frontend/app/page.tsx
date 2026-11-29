@@ -3,12 +3,12 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type UIEvent } from "react";
 import CostingPanel from "./costing/CostingPanel";
 import { downloadCsv } from "./csv";
-import { backendRequest, clearAuthSession, createStaffAccount, getAuthSession, getDrivers, getEngineStatus, getFleetPerformance, getTrips, getVehicles, signIn, type AssignmentResponse, type AuthSession, type AuthUser, type BackendDriver, type BackendTrip, type BackendVehicle, type FleetPerformance, type UserRole } from "./fleetApi";
+import { backendRequest, clearAuthSession, createStaffAccount, deleteDriver, deleteVehicle, getAuthSession, getDrivers, getEngineStatus, getFleetPerformance, getTrips, getVehicles, signIn, type AssignmentResponse, type AuthSession, type AuthUser, type BackendDriver, type BackendTrip, type BackendVehicle, type FleetPerformance, type UserRole } from "./fleetApi";
 
 type Section = "Overview" | "Live map" | "Vehicles" | "Drivers" | "Trips" | "Costing" | "RBAC";
 type InsightKind = "utilisation" | "fatigue" | "fuel" | "alerts";
 type Vehicle = { id: string; name: string; model: string; plate: string; status: "Available" | "On trip" | "Maintenance"; fuel: "Diesel" | "Petrol" | "CNG" | "EV"; level: number | null; capacity: string; driver: string; route: string; backendManaged?: boolean };
-type Driver = { id: string; name: string; initials: string; contact: string; licence: string; experience: number; status: "Available" | "On trip" | "On leave" | "Suspended"; fatigue: "Low" | "Medium" | "High" | "Not reported" };
+type Driver = { id: string; name: string; initials: string; contact: string; licence: string; experience: number; status: "Available" | "On trip" | "On leave" | "Suspended"; fatigue: "Low" | "Medium" | "High" | "Not reported"; backendManaged?: boolean };
 type Trip = { id: string; vehicle: string; route: string; driver: string; status: "In progress" | "Scheduled" | "Completed"; eta: string; distance: string; fuel: string; serviceDate: string };
 
 const initialVehicles: Vehicle[] = [
@@ -74,6 +74,7 @@ function toDriver(driver: BackendDriver): Driver {
     experience: driver.experience_years,
     status,
     fatigue: "Not reported",
+    backendManaged: true,
   };
 }
 
@@ -105,9 +106,9 @@ const roleSections: Record<UserRole, Section[]> = {
 };
 const roleDescriptions: Record<UserRole, string> = {
   ADMIN: "Full workspace access, including creating staff accounts.",
-  MANAGER: "Read and write access to vehicles and trips.",
-  ACCOUNTANT: "Read-only access to analytics.",
-  HR: "Driver directory and driver record management.",
+  MANAGER: "Read and write access to vehicles, drivers, trips and costing.",
+  ACCOUNTANT: "Read access to fleet data, with read and write access to costing.",
+  HR: "Read and write access to driver records, with read access across the fleet.",
 };
 
 function Icon({ name, size = 18 }: { name: string; size?: number }) {
@@ -170,10 +171,10 @@ export default function Home() {
   const role = authSession?.user.role ?? null;
   const allowedSections = role ? roleSections[role] : [];
   const visibleNav = nav.filter(item => allowedSections.includes(item.label));
-  const canManageVehicles = role === "ADMIN" || role === "MANAGER";
-  const canManageDrivers = role === "ADMIN" || role === "HR";
-  const canManageTrips = role === "ADMIN" || role === "MANAGER";
-  const canEditCosting = role === "ADMIN" || role === "MANAGER";
+  const canManageVehicles = role === "ADMIN" || role === "MANAGER" || role === "HR";
+  const canManageDrivers = role === "ADMIN" || role === "MANAGER" || role === "HR";
+  const canManageTrips = role === "ADMIN" || role === "MANAGER" || role === "HR";
+  const canEditCosting = role === "ADMIN" || role === "MANAGER" || role === "ACCOUNTANT";
   const userName = authSession?.user.username ?? "";
   const userInitials = userName.split(/[\s._-]+/).filter(Boolean).map(part => part[0]).join("").slice(0, 2).toUpperCase() || "U";
   useEffect(() => {
@@ -362,10 +363,28 @@ export default function Home() {
     }
     setModal(null); setQuery(""); setFilter("All statuses");
   }
-  function removeVehicle(vehicle: Vehicle) {
-    if (vehicle.backendManaged) { notify("The vehicle API does not support deleting backend records."); return; }
-    if (!window.confirm(`Remove ${vehicle.name} from this demo fleet? Its trip records will remain in history, but costing estimates need a matching vehicle record.`)) return;
-    setVehicles(prev => prev.filter(v => v.id !== vehicle.id)); setSelectedVehicle(current => current?.id === vehicle.id ? null : current); notify(`${vehicle.name} removed`);
+  async function removeVehicle(vehicle: Vehicle) {
+    if (!vehicle.backendManaged) { notify("Sample vehicles cannot be deleted from the backend."); return; }
+    if (!window.confirm(`Delete ${vehicle.name} from the fleet? This cannot be undone.`)) return;
+    try {
+      await deleteVehicle(vehicle.id);
+      setVehicles(prev => prev.filter(v => v.id !== vehicle.id));
+      setSelectedVehicle(current => current?.id === vehicle.id ? null : current);
+      notify(`${vehicle.name} deleted`);
+    } catch (error) {
+      notify(`Could not delete vehicle: ${error instanceof Error ? error.message : "backend request failed"}`);
+    }
+  }
+  async function removeDriver(driver: Driver) {
+    if (!driver.backendManaged) { notify("Sample drivers cannot be deleted from the backend."); return; }
+    if (!window.confirm(`Delete ${driver.name} from the driver directory? This cannot be undone.`)) return;
+    try {
+      await deleteDriver(driver.id);
+      setDrivers(previous => previous.filter(item => item.id !== driver.id));
+      notify(`${driver.name} deleted`);
+    } catch (error) {
+      notify(`Could not delete driver: ${error instanceof Error ? error.message : "backend request failed"}`);
+    }
   }
   const navTo = (next: Section) => {
     if (!allowedSections.includes(next)) {
@@ -414,7 +433,7 @@ export default function Home() {
         {section === "Live map" && <section className="panel full-map-panel"><div className="panel-heading"><div><div className="panel-title">Fleet locations <span className="tiny-live"><i/>LIVE</span></div><p>GPS positions update every 15 seconds · Demo view</p></div><div className="map-filter-chips" role="group" aria-label="Map marker layer">{["Status","Fatigue","Fuel"].map(layer=><button key={layer} className={mapLayer===layer?"chip-selected":""} aria-pressed={mapLayer===layer} onClick={()=>setMapLayer(layer)}>{layer}</button>)}</div></div><div className="map-visual big-map"><div className="map-grid-lines"/><svg className="map-roads" viewBox="0 0 1100 560" preserveAspectRatio="none"><path className="road-shadow" d="M260 365 C380 310 435 292 564 248 S750 170 910 138 M260 365 C200 275 190 200 228 115 M260 365 C420 428 540 460 680 458 M564 248 C620 180 665 122 744 68 M564 248 C520 160 515 112 540 60 M564 248 C630 325 670 390 680 458"/><path className="road-main" d="M260 365 C380 310 435 292 564 248 S750 170 910 138 M260 365 C200 275 190 200 228 115 M260 365 C420 428 540 460 680 458 M564 248 C620 180 665 122 744 68 M564 248 C520 160 515 112 540 60 M564 248 C630 325 670 390 680 458"/><path className="route-line" d="M260 365 C380 310 435 292 564 248 S750 170 910 138"/><path className="route-line secondary-route" d="M260 365 C200 275 190 200 228 115"/></svg>{[["Bengaluru","city-blr"],["Chennai","city-chn"],["Mysuru","city-mys"],["Hyderabad","city-hyd"],["Vijayawada","city-vij"],["Mangaluru","city-hub"]].map(([city,cls])=><span className={`map-city ${cls}`} key={city}>{city}</span>)}<button className={`vehicle-pin pin-one layer-${mapLayer.toLowerCase()}`}><Icon name="truck" size={14}/></button><button className={`vehicle-pin pin-two layer-${mapLayer.toLowerCase()}`}><Icon name="truck" size={14}/></button><button className={`vehicle-pin pin-three layer-${mapLayer.toLowerCase()}`}><Icon name="truck" size={14}/><i/></button><button className="vehicle-pin pin-sos" aria-label="SOS alert vehicle"><Icon name="bell" size={13}/><i/></button><span className="map-legend"><i className="legend-teal"/>On trip <i className="legend-navy"/>Available</span><button className="map-zoom">＋<span>−</span></button><span className="map-attribution">Map data · Northstar Fleet</span></div><div className="full-map-list">{vehicles.filter(v=>v.status==="On trip").map(v=><div key={v.id}><span className="vehicle-list-pin"><Icon name="truck" size={16}/></span><span><strong>{v.name}</strong><small>{v.route} · {v.driver}</small></span><span className="fuel-mini"><span style={{width:`${v.level ?? 0}%`}}/></span><b>{v.level == null ? "Not reported" : `${v.level}%`}</b></div>)}</div></section>}
 
         {section === "Vehicles" && <FleetTable vehicles={filteredVehicles} onView={() => setModal("Vehicles")} onSelectVehicle={setSelectedVehicle} onRemove={removeVehicle} canManage={canManageVehicles} standalone query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} sort={() => setSort(!sort)} sortAsc={sort}/>}
-        {section === "Drivers" && <DataPanel title="Driver directory" subtitle={`${filteredDrivers.length} drivers in your fleet`} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} filters={["All statuses","Available","On trip","On leave","Suspended"]} empty={filteredDrivers.length===0} onClear={()=>{setQuery("");setFilter("All statuses")}}><table><thead><tr><th>DRIVER</th><th>CONTACT</th><th>LICENCE</th><th>EXPERIENCE</th><th>FATIGUE</th><th>STATUS</th><th/></tr></thead><tbody>{filteredDrivers.map(d=><tr key={d.id}><td><div className="person-cell"><Avatar initials={d.initials}/><span><strong>{d.name}</strong><small>{d.id}</small></span></div></td><td>{d.contact}</td><td>{d.licence}</td><td>{d.experience} years</td><td><Badge tone={StatusTone(d.fatigue)}>{d.fatigue}</Badge></td><td><Badge tone={StatusTone(d.status)}>{d.status}</Badge></td><td><button className="more-button" onClick={()=>notify(`${d.name} · ${d.contact}`)} aria-label={`Actions for ${d.name}`}><Icon name="more"/></button></td></tr>)}</tbody></table></DataPanel>}
+        {section === "Drivers" && <DataPanel title="Driver directory" subtitle={`${filteredDrivers.length} drivers in your fleet`} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} filters={["All statuses","Available","On trip","On leave","Suspended"]} empty={filteredDrivers.length===0} onClear={()=>{setQuery("");setFilter("All statuses")}}><table><thead><tr><th>DRIVER</th><th>CONTACT</th><th>LICENCE</th><th>EXPERIENCE</th><th>FATIGUE</th><th>STATUS</th><th/></tr></thead><tbody>{filteredDrivers.map(d=><tr key={d.id}><td><div className="person-cell"><Avatar initials={d.initials}/><span><strong>{d.name}</strong><small>{d.id}</small></span></div></td><td>{d.contact}</td><td>{d.licence}</td><td>{d.experience} years</td><td><Badge tone={StatusTone(d.fatigue)}>{d.fatigue}</Badge></td><td><Badge tone={StatusTone(d.status)}>{d.status}</Badge></td><td><button className="more-button" onClick={()=>notify(`${d.name} · ${d.contact}`)} aria-label={`Details for ${d.name}`}><Icon name="more"/></button>{canManageDrivers && <button type="button" className="more-button remove-row-button" onClick={()=>void removeDriver(d)} aria-label={`Delete ${d.name}`}>Delete</button>}</td></tr>)}</tbody></table></DataPanel>}
         {section === "Trips" && <TripsPanel trips={filteredTrips} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} engineReady={engineReady}/>}
         {section === "Costing" && <CostingPanel vehicles={vehicles} trips={trips} dark={dark} canEdit={canEditCosting}/>}
         {section === "RBAC" && role === "ADMIN" && <RBACPanel user={authSession.user} notify={notify}/>}
@@ -654,10 +673,10 @@ function RBACPanel({ user, notify }: { user: AuthUser; notify: (message: string)
   }
   const permissionRows: [string, UserRole[]][] = [
     ["Read dashboard, vehicles, drivers and trips", ["ADMIN", "MANAGER", "ACCOUNTANT", "HR"]],
-    ["Manage vehicle records", ["ADMIN", "MANAGER"]],
-    ["Manage driver records", ["ADMIN", "HR"]],
-    ["Assign trips through the fleet engine", ["ADMIN", "MANAGER"]],
-    ["Manage costing records", ["ADMIN", "MANAGER"]],
+    ["Manage vehicle records", ["ADMIN", "MANAGER", "HR"]],
+    ["Manage driver records", ["ADMIN", "MANAGER", "HR"]],
+    ["Assign trips through the fleet engine", ["ADMIN", "MANAGER", "HR"]],
+    ["Manage costing records", ["ADMIN", "MANAGER", "ACCOUNTANT"]],
     ["Create staff accounts", ["ADMIN"]],
   ];
   return <div className="rbac-layout">

@@ -1,11 +1,11 @@
 const backendOrigin = (process.env.BACKEND_API_URL || "http://127.0.0.1:6050").replace(/\/+$/, "");
-const allowedRoutes = new Set(["api/auth", "api/drivers", "api/vehicle", "api/trip", "api/dashboard"]);
+const allowedRoutes = new Set(["api/auth", "api/drivers", "api/vehicle", "api/trip", "api/dashboard", "api/costing"]);
 
 async function proxy(request: Request, context: { params: Promise<{ path: string[] }> }) {
   const { path } = await context.params;
   const route = path.slice(0, 2).join("/");
   if (!allowedRoutes.has(route)) return Response.json({ message: "Unknown backend route." }, { status: 404 });
-  if (request.method !== "GET" && request.method !== "POST") {
+  if (request.method !== "GET" && request.method !== "POST" && request.method !== "DELETE") {
     return Response.json({ message: "Method not allowed." }, { status: 405 });
   }
 
@@ -39,3 +39,4 @@ async function proxy(request: Request, context: { params: Promise<{ path: string
 
 export const GET = proxy;
 export const POST = proxy;
+export const DELETE = proxy;

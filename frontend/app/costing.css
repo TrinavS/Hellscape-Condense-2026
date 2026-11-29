@@ -474,6 +474,10 @@
 .costing-table-controls select { min-width: 120px; height: 31px; padding: 0 8px; border: 1px solid var(--cost-line); border-radius: 6px; background: var(--cost-panel); color: var(--cost-ink); font-size: 9px; }
 .costing-export-button { min-height: 31px; padding: 0 10px; border: 1px solid var(--cost-line); border-radius: 6px; background: var(--cost-panel); color: var(--cost-blue); font-size: 8px; font-weight: 600; }
 .costing-export-button:hover { background: var(--cost-soft); }
+.costing-delete-button { min-height: 26px; padding: 0 8px; border: 1px solid var(--cost-line); border-radius: 6px; background: var(--cost-panel); color: var(--cost-blue); font-size: 8px; font-weight: 600; }
+.costing-delete-button:hover:not(:disabled) { border-color: var(--cost-blue); background: var(--cost-soft); }
+.costing-delete-button:disabled { cursor: wait; opacity: .65; }
+.costing-error-message { grid-column: 1 / -1; margin: 0; color: #b42318; font-size: 9px; line-height: 1.45; }
 .costing-table-controls .costing-export-button:first-of-type { margin-left: auto; }
 .costing-sort-button { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font-size: inherit; font-weight: inherit; letter-spacing: inherit; white-space: nowrap; }
 .costing-sort-button span { color: var(--cost-blue); font-size: 10px; }
@@ -486,7 +490,10 @@
 .costing-print-range { display: none; }
 .costing-dark .costing-table-controls label { color: #fff; }
 .costing-dark .costing-table-controls select,.costing-dark .costing-export-button { background: #000; border-color: #247ba0; color: #fff; }
+.costing-dark .costing-delete-button { background: #000; border-color: #247ba0; color: #fff; }
+.costing-dark .costing-error-message { color: #ffb4a9; }
 .costing-dark .costing-export-button:hover { background: #111; }
+.costing-dark .costing-delete-button:hover:not(:disabled) { background: #111; }
 .costing-dark .costing-sort-button,.costing-dark .costing-sort-button span { color: #fff; }
 .costing-dark .costing-empty-state strong { color: #fff; }
 
