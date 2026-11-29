@@ -1,5 +1,5 @@
 const backendOrigin = (process.env.BACKEND_API_URL || "http://127.0.0.1:6050").replace(/\/+$/, "");
-const allowedRoutes = new Set(["api/drivers", "api/vehicle", "api/trip", "api/dashboard"]);
+const allowedRoutes = new Set(["api/auth", "api/drivers", "api/vehicle", "api/trip", "api/dashboard"]);
 
 async function proxy(request: Request, context: { params: Promise<{ path: string[] }> }) {
   const { path } = await context.params;
@@ -15,7 +15,10 @@ async function proxy(request: Request, context: { params: Promise<{ path: string
   try {
     const upstream = await fetch(target, {
       method: request.method,
-      headers: request.headers.get("content-type") ? { "Content-Type": request.headers.get("content-type")! } : undefined,
+      headers: {
+        ...(request.headers.get("content-type") ? { "Content-Type": request.headers.get("content-type")! } : {}),
+        ...(request.headers.get("authorization") ? { Authorization: request.headers.get("authorization")! } : {}),
+      },
       body: request.method === "POST" ? await request.text() : undefined,
       cache: "no-store",
     });

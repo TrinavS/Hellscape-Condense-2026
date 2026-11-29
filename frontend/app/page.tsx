@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type UIEvent } from "react";
 import CostingPanel from "./costing/CostingPanel";
 import { downloadCsv } from "./csv";
-import { backendRequest, getDrivers, getEngineStatus, getFleetPerformance, getTrips, getVehicles, type AssignmentResponse, type BackendDriver, type BackendTrip, type BackendVehicle, type FleetPerformance } from "./fleetApi";
+import { backendRequest, clearAuthSession, createStaffAccount, getAuthSession, getDrivers, getEngineStatus, getFleetPerformance, getTrips, getVehicles, signIn, type AssignmentResponse, type AuthSession, type AuthUser, type BackendDriver, type BackendTrip, type BackendVehicle, type FleetPerformance, type UserRole } from "./fleetApi";
 
 type Section = "Overview" | "Live map" | "Vehicles" | "Drivers" | "Trips" | "Costing" | "RBAC";
 type InsightKind = "utilisation" | "fatigue" | "fuel" | "alerts";
@@ -97,6 +97,18 @@ function toTrip(trip: BackendTrip, vehicles: Vehicle[], drivers: Driver[]): Trip
 const nav: { label: Section; icon: string; group?: string }[] = [
   { label: "Overview", icon: "grid", group: "WORKSPACE" }, { label: "Live map", icon: "map" }, { label: "Vehicles", icon: "truck" }, { label: "Drivers", icon: "users" }, { label: "Trips", icon: "route" }, { label: "Costing", icon: "calculator" }, { label: "RBAC", icon: "shield", group: "MANAGEMENT" },
 ];
+const roleSections: Record<UserRole, Section[]> = {
+  ADMIN: ["Overview", "Live map", "Vehicles", "Drivers", "Trips", "Costing", "RBAC"],
+  MANAGER: ["Overview", "Live map", "Vehicles", "Drivers", "Trips", "Costing"],
+  ACCOUNTANT: ["Overview", "Costing"],
+  HR: ["Overview", "Drivers"],
+};
+const roleDescriptions: Record<UserRole, string> = {
+  ADMIN: "Full workspace access, including creating staff accounts.",
+  MANAGER: "Fleet operations and costing management.",
+  ACCOUNTANT: "Read-only analytics and costing access.",
+  HR: "Driver directory and driver record management.",
+};
 
 function Icon({ name, size = 18 }: { name: string; size?: number }) {
   const common = { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true as const };
@@ -127,7 +139,7 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
 
 function Badge({ children, tone = "neutral" }: { children: ReactNode; tone?: string }) { return <span className={`badge badge-${tone}`}><i />{children}</span>; }
 function Avatar({ initials, tint = "blue" }: { initials: string; tint?: string }) { return <span className={`avatar avatar-${tint}`}>{initials}</span>; }
-function StatusTone(status: string) { return ({ Available: "green", "On trip": "blue", "In progress": "blue", Scheduled: "amber", Completed: "neutral", Maintenance: "amber", "On leave": "neutral", Suspended: "red", Low: "green", Medium: "amber", High: "red", OWNER: "navy", HR: "teal", TRIP_MANAGER: "blue", VIEWER: "neutral" } as Record<string, string>)[status] ?? "neutral"; }
+function StatusTone(status: string) { return ({ Available: "green", "On trip": "blue", "In progress": "blue", Scheduled: "amber", Completed: "neutral", Maintenance: "amber", "On leave": "neutral", Suspended: "red", Low: "green", Medium: "amber", High: "red", ADMIN: "navy", MANAGER: "blue", HR: "teal", ACCOUNTANT: "neutral" } as Record<string, string>)[status] ?? "neutral"; }
 
 export default function Home() {
   const [section, setSection] = useState<Section>("Overview");
@@ -138,7 +150,10 @@ export default function Home() {
   const [filter, setFilter] = useState("All statuses");
   const [dark, setDark] = useState(false);
   const [themeReady, setThemeReady] = useState(false);
-  const [role, setRole] = useState("OWNER");
+  const [authReady, setAuthReady] = useState(false);
+  const [authSession, setAuthSession] = useState<AuthSession | null>(null);
+  const [loginError, setLoginError] = useState("");
+  const [loginBusy, setLoginBusy] = useState(false);
   const [modal, setModal] = useState<Section | null>(null);
   const [toast, setToast] = useState("");
   const [sort, setSort] = useState(true);
@@ -152,11 +167,31 @@ export default function Home() {
   const contentPaneRef = useRef<HTMLDivElement>(null);
   const floatingNavRef = useRef<HTMLElement>(null);
   const previousScrollTop = useRef(0);
-  const canManageVehicles = role === "OWNER";
+  const role = authSession?.user.role ?? null;
+  const allowedSections = role ? roleSections[role] : [];
+  const visibleNav = nav.filter(item => allowedSections.includes(item.label));
+  const canManageVehicles = role === "ADMIN" || role === "MANAGER" || role === "HR";
+  const canManageDrivers = role === "ADMIN" || role === "MANAGER" || role === "HR";
+  const canManageTrips = role === "ADMIN" || role === "MANAGER" || role === "HR";
+  const canEditCosting = role === "ADMIN" || role === "MANAGER";
+  const userName = authSession?.user.username ?? "";
+  const userInitials = userName.split(/[\s._-]+/).filter(Boolean).map(part => part[0]).join("").slice(0, 2).toUpperCase() || "U";
   useEffect(() => {
     const saved = window.localStorage.getItem("wayfinder-theme-v2");
     setDark(saved ? saved === "dark" : true);
     setThemeReady(true);
+  }, []);
+  useEffect(() => {
+    setAuthSession(getAuthSession());
+    setAuthReady(true);
+    const onAuthExpired = () => {
+      setAuthSession(null);
+      setSection("Overview");
+      setBackendStatus("offline");
+      setLoginError("Your session expired. Sign in again.");
+    };
+    window.addEventListener("wayfinder:auth-expired", onAuthExpired);
+    return () => window.removeEventListener("wayfinder:auth-expired", onAuthExpired);
   }, []);
   useEffect(() => {
     if (!themeReady) return;
@@ -174,7 +209,9 @@ export default function Home() {
     }
   }, [section]);
   useEffect(() => {
+    if (!authReady || !authSession) return;
     let active = true;
+    setBackendStatus("connecting");
     void Promise.allSettled([getVehicles(), getDrivers(), getTrips(), getEngineStatus(), getFleetPerformance("utilisation", 7)] as const).then(([vehicleResult, driverResult, tripResult, engineResult, performanceResult]) => {
       if (!active) return;
       const loadedVehicles = vehicleResult.status === "fulfilled" ? vehicleResult.value.map(toVehicle) : initialVehicles;
@@ -188,7 +225,7 @@ export default function Home() {
       if (performanceResult.status === "fulfilled") setOverviewPerformance(performanceResult.value);
     });
     return () => { active = false; };
-  }, []);
+  }, [authReady, authSession?.accessToken]);
   useEffect(() => {
     if (!modal) return;
     const activeElement=document.activeElement;
@@ -232,6 +269,27 @@ export default function Home() {
     previousScrollTop.current = nextScrollTop;
   }
   function notify(message: string) { setToast(message); window.setTimeout(() => setToast(""), 2800); }
+  async function submitLogin(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    setLoginBusy(true);
+    setLoginError("");
+    try {
+      const session = await signIn(String(data.get("username") ?? "").trim(), String(data.get("password") ?? ""));
+      setAuthSession(session);
+    } catch (error) {
+      setLoginError(error instanceof Error ? error.message : "Could not sign in. Check your credentials and backend connection.");
+    } finally {
+      setLoginBusy(false);
+    }
+  }
+  function signOut() {
+    clearAuthSession();
+    setAuthSession(null);
+    setSection("Overview");
+    setModal(null);
+    setBackendStatus("offline");
+  }
   async function addVehicle(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); const data = new FormData(event.currentTarget); const name = String(data.get("model") || "New fleet vehicle");
     const fuelType = String(data.get("fuel_type") || "DIESEL");
@@ -310,6 +368,10 @@ export default function Home() {
     setVehicles(prev => prev.filter(v => v.id !== vehicle.id)); setSelectedVehicle(current => current?.id === vehicle.id ? null : current); notify(`${vehicle.name} removed`);
   }
   const navTo = (next: Section) => {
+    if (!allowedSections.includes(next)) {
+      if (role) notify(`${role} accounts do not have access to ${next}.`);
+      return;
+    }
     setSection(next);
     setQuery("");
     setFilter("All statuses");
@@ -318,15 +380,18 @@ export default function Home() {
     contentPaneRef.current?.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  if (!authReady) return <main className={`app-frame ${dark ? "theme-dark" : ""}`}><div className="auth-loading">Restoring your Wayfinder session…</div></main>;
+  if (!authSession) return <LoginScreen dark={dark} error={loginError} busy={loginBusy} onSubmit={submitLogin}/>;
+
   return <main className={`app-frame ${dark ? "theme-dark" : ""} ${section === "Costing" ? "printing-costing" : ""}`}>
     <section className="main-area">
       <header className={`topbar floating-navbar ${navbarVisible ? "navbar-visible" : "navbar-hidden"}`}>
         <a className="floating-brand" href="#overview" aria-label="Wayfinder overview" onClick={event => { event.preventDefault(); navTo("Overview"); }}><span className="brand-mark"><Icon name="route" size={19}/></span><span>wayfinder<span className="brand-period">.</span></span></a>
-        <nav ref={floatingNavRef} className="floating-nav" aria-label="Workspace navigation">{nav.map(item => <button type="button" key={item.label} className={`floating-nav-link ${section === item.label ? "active" : ""}`} aria-current={section === item.label ? "page" : undefined} onClick={() => navTo(item.label)}>{item.label}</button>)}</nav>
-        <div className="top-actions"><span className="connection" aria-live="polite"><i/>{backendStatus === "connecting" ? "Connecting to backend" : backendStatus === "connected" ? "Backend connected" : backendStatus === "partial" ? "Backend partially available" : "Backend unavailable · sample data"}</span><button className="icon-button theme-toggle" aria-label="Toggle color theme" aria-pressed={dark} onClick={() => setDark(!dark)}><Icon name={dark ? "sun" : "moon"}/></button><button className="icon-button notification-button" aria-label="Notifications" onClick={() => notify("You’re all caught up")}><Icon name="bell"/><i/></button><span className="top-divider"/><button className="top-user" onClick={() => notify("Signed in as Sam Chen")}><Avatar initials="SC" tint="teal"/><Icon name="down" size={14}/></button></div>
+        <nav ref={floatingNavRef} className="floating-nav" aria-label="Workspace navigation">{visibleNav.map(item => <button type="button" key={item.label} className={`floating-nav-link ${section === item.label ? "active" : ""}`} aria-current={section === item.label ? "page" : undefined} onClick={() => navTo(item.label)}>{item.label}</button>)}</nav>
+        <div className="top-actions"><span className="connection" aria-live="polite"><i/>{backendStatus === "connecting" ? "Connecting to backend" : backendStatus === "connected" ? "Backend connected" : backendStatus === "partial" ? "Backend partially available" : "Backend unavailable · sample data"}</span><button className="icon-button theme-toggle" aria-label="Toggle color theme" aria-pressed={dark} onClick={() => setDark(!dark)}><Icon name={dark ? "sun" : "moon"}/></button><button className="icon-button notification-button" aria-label="Notifications" onClick={() => notify("You’re all caught up")}><Icon name="bell"/><i/></button><span className="top-divider"/><span className="top-role">{role}</span><button type="button" className="top-user" onClick={signOut} aria-label={`Sign out ${userName}`} title="Sign out"><Avatar initials={userInitials} tint="teal"/><span>Sign out</span></button></div>
       </header>
       <div className="content" ref={contentPaneRef} onScroll={handleContentScroll}>
-        <div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-line"/>SATURDAY, NOVEMBER 28, 2026</div><h1>{section === "Overview" ? "Good morning, Sam" : section}</h1><p>{section === "Overview" ? "Here’s what’s happening across your fleet today." : section === "Live map" ? "A live view of every vehicle moving across your network." : section === "RBAC" ? "Manage workspace access and role permissions." : section === "Costing" ? "Review fuel spend, tune vehicle assumptions and estimate trip costs." : `Manage your ${section.toLowerCase()} across the Northstar network.`}</p></div><div className="heading-actions"><div className="date-chip"><Icon name="clock" size={15}/>Last updated <strong>just now</strong></div>{(section === "Vehicles" || section === "Drivers" || section === "Trips") && (canManageVehicles || (section === "Drivers" && role === "HR") || (section === "Trips" && role === "TRIP_MANAGER")) && <button className="button-primary" onClick={() => setModal(section)}><Icon name="plus" size={17}/>Add {section === "Vehicles" ? "vehicle" : section === "Drivers" ? "driver" : "trip"}</button>}</div></div>
+        <div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-line"/>SATURDAY, NOVEMBER 28, 2026</div><h1>{section === "Overview" ? `Good morning, ${userName}` : section}</h1><p>{section === "Overview" ? "Here’s what’s happening across your fleet today." : section === "Live map" ? "A live view of every vehicle moving across your network." : section === "RBAC" ? "Manage workspace access and role permissions." : section === "Costing" ? "Review fuel spend, tune vehicle assumptions and estimate trip costs." : `Manage your ${section.toLowerCase()} across the Northstar network.`}</p></div><div className="heading-actions"><div className="date-chip"><Icon name="clock" size={15}/>Last updated <strong>just now</strong></div>{((section === "Vehicles" && canManageVehicles) || (section === "Drivers" && canManageDrivers) || (section === "Trips" && canManageTrips)) && <button className="button-primary" onClick={() => setModal(section)}><Icon name="plus" size={17}/>Add {section === "Vehicles" ? "vehicle" : section === "Drivers" ? "driver" : "trip"}</button>}</div></div>
 
         {section === "Overview" && <>
           <div className="stats-grid">
@@ -351,8 +416,8 @@ export default function Home() {
         {section === "Vehicles" && <FleetTable vehicles={filteredVehicles} onView={() => setModal("Vehicles")} onSelectVehicle={setSelectedVehicle} onRemove={removeVehicle} canManage={canManageVehicles} standalone query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} sort={() => setSort(!sort)} sortAsc={sort}/>}
         {section === "Drivers" && <DataPanel title="Driver directory" subtitle={`${filteredDrivers.length} drivers in your fleet`} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} filters={["All statuses","Available","On trip","On leave","Suspended"]} empty={filteredDrivers.length===0} onClear={()=>{setQuery("");setFilter("All statuses")}}><table><thead><tr><th>DRIVER</th><th>CONTACT</th><th>LICENCE</th><th>EXPERIENCE</th><th>FATIGUE</th><th>STATUS</th><th/></tr></thead><tbody>{filteredDrivers.map(d=><tr key={d.id}><td><div className="person-cell"><Avatar initials={d.initials}/><span><strong>{d.name}</strong><small>{d.id}</small></span></div></td><td>{d.contact}</td><td>{d.licence}</td><td>{d.experience} years</td><td><Badge tone={StatusTone(d.fatigue)}>{d.fatigue}</Badge></td><td><Badge tone={StatusTone(d.status)}>{d.status}</Badge></td><td><button className="more-button" onClick={()=>notify(`${d.name} · ${d.contact}`)} aria-label={`Actions for ${d.name}`}><Icon name="more"/></button></td></tr>)}</tbody></table></DataPanel>}
         {section === "Trips" && <TripsPanel trips={filteredTrips} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} engineReady={engineReady}/>}
-        {section === "Costing" && <CostingPanel vehicles={vehicles} trips={trips} dark={dark}/>}
-        {section === "RBAC" && <RBACPanel role={role} setRole={setRole} notify={notify}/>}
+        {section === "Costing" && <CostingPanel vehicles={vehicles} trips={trips} dark={dark} canEdit={canEditCosting}/>}
+        {section === "RBAC" && role === "ADMIN" && <RBACPanel user={authSession.user} notify={notify}/>}
       </div>
       <footer className="page-footer"><span>© 2026 Northstar Logistics</span><span><i/>{backendStatus === "connected" ? "Vehicles, drivers and trips loaded from Flask" : backendStatus === "partial" ? "Some fleet lists use sample data" : "Sample fleet data · backend not connected"}</span><a href="#help" onClick={e=>{e.preventDefault();notify("Help center is coming soon")}}>Help & feedback <Icon name="arrow" size={12}/></a></footer>
     </section>
@@ -540,4 +605,84 @@ function TripsPanel({trips,query,setQuery,filter,setFilter,engineReady}:{trips:T
   return <section className="panel data-panel"><div className="panel-heading"><div><div className="panel-title">Trip management</div><p>Track saved assignments · C++ engine {engineReady===null?"checking":engineReady?"connected":"unavailable"}</p></div><div className="trip-kpis"><span><i/>{inProgressCount} in progress</span><span><i/>{scheduledCount} scheduled</span></div></div><div className="trip-tabs" role="tablist" aria-label="Trip view"><button role="tab" aria-selected={tab==="Current"} className={tab==="Current"?"selected":""} onClick={()=>setTab("Current")}>Current <span>{currentCount}</span></button><button role="tab" aria-selected={tab==="History"} className={tab==="History"?"selected":""} onClick={()=>setTab("History")}>History <span>{completedCount}</span></button></div><TableToolbar query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} filters={["All statuses","In progress","Scheduled","Completed"]} action={<button className="button-secondary compact" onClick={exportTrips}>Export CSV</button>}/><div className="table-scroll"><table><thead><tr><th>TRIP ID</th>{sortableHeader("VEHICLE","vehicle")}{sortableHeader("ROUTE","route")}{sortableHeader("DRIVER","driver")}{sortableHeader("STATUS","status")}{sortableHeader("ETA","eta")}{sortableHeader("DISTANCE","distance")}<th>FUEL</th></tr></thead><tbody>{rows.map(t=><tr key={t.id}><td><strong>{t.id}</strong></td><td>{t.vehicle}</td><td><span className="route-text">{t.route}</span></td><td>{t.driver}</td><td><Badge tone={StatusTone(t.status)}>{t.status}</Badge></td><td>{t.eta}</td><td>{t.distance}</td><td><div className="fuel-cell"><span className={`fuel-track ${parseInt(t.fuel)<25?"fuel-low":""}`}><i style={{width:t.fuel}}/></span>{t.fuel}</div></td></tr>)}</tbody></table>{!rows.length&&<div className="empty-state"><strong>{trips.length?"No trips match these filters":"No trip records yet"}</strong><p>{trips.length?"Try changing the search, status or trip tab.":"Add a trip to start tracking a scheduled delivery."}</p>{trips.length>0&&<button className="button-secondary" onClick={()=>{setQuery("");setFilter("All statuses");setTab("Current")}}>Clear search and filters</button>}</div>}</div><div className="table-pagination"><span>Showing <strong>{rows.length}</strong> trips</span><div><button disabled aria-label="Previous page">← Previous</button><button disabled aria-label="Next page">Next →</button></div></div></section>;
 }
 
-function RBACPanel({role,setRole,notify}:{role:string;setRole:(r:string)=>void;notify:(s:string)=>void}) { const people=[{n:"Sam Chen",e:"sam.chen@northstar.io",i:"SC",r:"OWNER"},{n:"Arjun Mehta",e:"arjun.mehta@northstar.io",i:"AM",r:"TRIP_MANAGER"},{n:"Priya Nair",e:"priya.nair@northstar.io",i:"PN",r:"HR"},{n:"Rohan Das",e:"rohan.das@northstar.io",i:"RD",r:"VIEWER"}];return <div className="rbac-layout"><section className="panel data-panel users-panel"><div className="panel-heading"><div><div className="panel-title">Workspace members</div><p>Manage who can access your fleet workspace.</p></div><button className="button-primary compact" onClick={()=>notify("Invite flow will be available when user management API is connected")}><Icon name="plus" size={16}/>Invite member</button></div><div className="member-list">{people.map(p=><div className="member-row" key={p.e}><Avatar initials={p.i}/><span><strong>{p.n}</strong><small>{p.e}</small></span><Badge tone={StatusTone(p.r)}>{p.r.replace("_"," ")}</Badge><select aria-label={`Role for ${p.n}`} value={p.n==="Sam Chen"?role:p.r} disabled={p.n==="Sam Chen"} onChange={()=>notify(`Role changes for ${p.n} need the users API`)}><option>OWNER</option><option>TRIP_MANAGER</option><option>HR</option><option>VIEWER</option></select><button className="more-button" onClick={()=>notify(`${p.n} · ${p.e}`)}><Icon name="more"/></button></div>)}</div><div className="rbac-note"><Icon name="shield" size={16}/><span>Role changes are shown as a UI preview. Connect a user management API to save changes.</span></div></section><section className="panel role-panel"><div className="panel-heading"><div><div className="panel-title">Your access preview</div><p>Switch roles to preview permissions.</p></div></div><label className="role-select-label">ACTIVE ROLE<select value={role} onChange={e=>setRole(e.target.value)}><option>OWNER</option><option>TRIP_MANAGER</option><option>HR</option><option>VIEWER</option></select></label><div className="permission-list">{[["View dashboard & map",true],["View vehicles, trips & drivers",true],["Manage vehicle records",role==="OWNER"],["Manage trips",role==="OWNER"||role==="TRIP_MANAGER"],["Manage driver records",role==="OWNER"||role==="HR"],["Manage users & roles",role==="OWNER"]].map(([label,yes])=><div key={String(label)}><span>{label}</span><b className={yes?"permission-yes":"permission-no"}>{yes?"✓":"—"}</b></div>)}</div><p className="rbac-footnote">Permissions control which actions appear in the interface. Your backend should enforce access on every request.</p></section></div>; }
+function LoginScreen({ dark, error, busy, onSubmit }: { dark: boolean; error: string; busy: boolean; onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {
+  return <main className={`app-frame auth-frame ${dark ? "theme-dark" : ""}`}>
+    <section className="auth-screen">
+      <div className="auth-card">
+        <a className="auth-brand" href="#wayfinder" aria-label="Wayfinder"><span className="brand-mark"><Icon name="route" size={20}/></span><span>wayfinder<span className="brand-period">.</span></span></a>
+        <span className="eyebrow"><span className="eyebrow-line"/>FLEET INTELLIGENCE</span>
+        <h1>Sign in to Wayfinder</h1>
+        <p>Use your fleet workspace account to continue.</p>
+        <form className="auth-form" onSubmit={onSubmit}>
+          <label>Username<input name="username" autoComplete="username" required autoFocus/></label>
+          <label>Password<input name="password" type="password" autoComplete="current-password" required/></label>
+          {error && <p className="auth-error" role="alert">{error}</p>}
+          <button className="button-primary" type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+        </form>
+        <small>Access and navigation are based on your backend account role.</small>
+      </div>
+    </section>
+  </main>;
+}
+
+function RBACPanel({ user, notify }: { user: AuthUser; notify: (message: string) => void }) {
+  const [creating, setCreating] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const [error, setError] = useState("");
+  async function submitStaff(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    setCreating(true);
+    setError("");
+    setFeedback("");
+    try {
+      const result = await createStaffAccount({
+        username: String(data.get("username") ?? "").trim(),
+        email: String(data.get("email") ?? "").trim(),
+        password: String(data.get("password") ?? ""),
+        role: String(data.get("role") ?? "HR") as Exclude<UserRole, "ADMIN">,
+      });
+      setFeedback(`${result.user.username} was created as ${result.user.role}.`);
+      form.reset();
+      notify("Staff account created.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not create the staff account.");
+    } finally {
+      setCreating(false);
+    }
+  }
+  const permissionRows: [string, UserRole[]][] = [
+    ["Read dashboard, vehicles, drivers and trips", ["ADMIN", "MANAGER", "ACCOUNTANT", "HR"]],
+    ["Create or update vehicles", ["ADMIN", "MANAGER", "HR"]],
+    ["Create or update driver records", ["ADMIN", "MANAGER", "HR"]],
+    ["Assign trips through the fleet engine", ["ADMIN", "MANAGER", "HR"]],
+    ["Create or delete fuel-log records", ["ADMIN", "MANAGER"]],
+    ["Create staff accounts", ["ADMIN"]],
+  ];
+  return <div className="rbac-layout">
+    <section className="panel data-panel users-panel">
+      <div className="panel-heading"><div><div className="panel-title">Signed-in account</div><p>Identity and role returned by the backend at login.</p></div></div>
+      <div className="current-user-row"><Avatar initials={user.username.split(/[\s._-]+/).filter(Boolean).map(part => part[0]).join("").slice(0, 2).toUpperCase() || "U"}/><div><strong>{user.username}</strong><small>{user.email}</small></div><Badge tone={StatusTone(user.role)}>{user.role}</Badge></div>
+      <div className="rbac-note"><Icon name="shield" size={16}/><span>{roleDescriptions[user.role]} The same JWT bearer token is sent with protected API requests.</span></div>
+      <p className="rbac-footnote">The current backend provides staff creation, but no staff-list or existing-role update endpoint. This panel therefore shows the signed-in account and does not invent editable member records.</p>
+    </section>
+    <section className="panel role-panel">
+      <div className="panel-heading"><div><div className="panel-title">Create staff account</div><p>Admin-only form using the existing backend endpoint.</p></div></div>
+      <form className="staff-create-form" onSubmit={submitStaff}>
+        <label>Username<input name="username" minLength={1} maxLength={50} required autoComplete="off"/></label>
+        <label>Email<input name="email" type="email" maxLength={255} required autoComplete="off"/></label>
+        <label>Temporary password<input name="password" type="password" required autoComplete="new-password"/></label>
+        <label>Role<select name="role" defaultValue="HR"><option value="MANAGER">Manager</option><option value="ACCOUNTANT">Accountant</option><option value="HR">HR</option></select></label>
+        <button className="button-primary compact" type="submit" disabled={creating}>{creating ? "Creating…" : "Create staff account"}</button>
+        {feedback && <p className="staff-feedback" role="status">{feedback}</p>}
+        {error && <p className="auth-error" role="alert">{error}</p>}
+      </form>
+    </section>
+    <section className="panel role-panel rbac-role-matrix">
+      <div className="panel-heading"><div><div className="panel-title">Backend permission map</div><p>Role checks enforced by the existing API endpoints.</p></div></div>
+      <div className="permission-list">{permissionRows.map(([label, roles]) => <div key={label}><span>{label}</span><strong className="permission-roles">{roles.join(" · ")}</strong></div>)}</div>
+      <div className="rbac-role-cards">{(["ADMIN", "MANAGER", "ACCOUNTANT", "HR"] as UserRole[]).map(role => <article key={role} className={role === user.role ? "current-role" : ""}><Badge tone={StatusTone(role)}>{role}</Badge><p>{roleDescriptions[role]}</p></article>)}</div>
+    </section>
+  </div>;
+}

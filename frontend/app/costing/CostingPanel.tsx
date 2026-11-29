@@ -90,7 +90,7 @@ function loadFillUps(): FillUp[] {
   }
 }
 
-export default function CostingPanel({ vehicles, trips, dark }: { vehicles: FleetVehicle[]; trips: FleetTrip[]; dark: boolean }) {
+export default function CostingPanel({ vehicles, trips, dark, canEdit }: { vehicles: FleetVehicle[]; trips: FleetTrip[]; dark: boolean; canEdit: boolean }) {
   const [settings, setSettings] = useState<FuelSettingsMap>(DEFAULT_SETTINGS);
   const [fillUps, setFillUps] = useState<FillUp[]>([]);
   const [saveMessage, setSaveMessage] = useState("");
@@ -205,6 +205,7 @@ export default function CostingPanel({ vehicles, trips, dark }: { vehicles: Flee
   const sortButton = (label: string, column: typeof sortColumn) => <th aria-sort={sortColumn === column ? (sortAscending ? "ascending" : "descending") : "none"}><button type="button" className="costing-sort-button" aria-label={`Sort by ${label.toLowerCase()}`} onClick={() => changeSort(column)}>{label}<span aria-hidden="true">{sortColumn === column ? (sortAscending ? "↑" : "↓") : "↕"}</span></button></th>;
 
   function updateSetting(field: keyof FuelSettings, value: string) {
+    if (!canEdit) return;
     const nextValue = numberValue(value);
     setSettings((previous) => ({
       ...previous,
@@ -214,6 +215,7 @@ export default function CostingPanel({ vehicles, trips, dark }: { vehicles: Flee
 
   function saveFillUp(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!canEdit) return;
     if (!selectedVehicle || !fillDistance || !fillQuantity || !fillAmount) return;
     const unitPrice = measuredUnitPrice;
     const efficiency = measuredMileage;
@@ -241,6 +243,7 @@ export default function CostingPanel({ vehicles, trips, dark }: { vehicles: Flee
   }
 
   function updateFillField(field: keyof FillUpForm, value: string) {
+    if (!canEdit) return;
     setSaveMessage("");
     setFillUpForm((previous) => ({ ...previous, [field]: value }));
   }
@@ -291,7 +294,7 @@ export default function CostingPanel({ vehicles, trips, dark }: { vehicles: Flee
         <section className={styles.panel}>
           <div className={styles.panelHeading}>
             <div><span className={styles.eyebrow}>FLEET EXPENSES</span><h2>Fuel cost by powertrain</h2><p>Estimated from trip kilometres × unit rate ÷ efficiency.</p></div>
-            <span className={styles.sampleTag}>Editable estimates</span>
+            <span className={styles.sampleTag}>{canEdit ? "Editable estimates" : "Read-only estimates"}</span>
           </div>
           <div className={styles.fuelBreakdown}>
             {fuelSummary.map(({ fuel, distanceKm, quantity, spend, vehicles: vehicleCount }) => (
@@ -322,10 +325,10 @@ export default function CostingPanel({ vehicles, trips, dark }: { vehicles: Flee
           </label>
           <div className={styles.assumptionFields}>
             <label className={styles.fieldLabel}>Price per {FUEL_META[selectedFuel].unit}
-              <div className={styles.inputWithPrefix}><span>₹</span><input type="number" min="0" step="0.01" value={activeSettings.unitPrice || ""} onChange={(event) => updateSetting("unitPrice", event.target.value)} aria-label={`Price per ${FUEL_META[selectedFuel].unit}`}/></div>
+              <div className={styles.inputWithPrefix}><span>₹</span><input type="number" min="0" step="0.01" value={activeSettings.unitPrice || ""} onChange={(event) => updateSetting("unitPrice", event.target.value)} aria-label={`Price per ${FUEL_META[selectedFuel].unit}`} disabled={!canEdit}/></div>
             </label>
             <label className={styles.fieldLabel}>Efficiency <span>{FUEL_META[selectedFuel].measure}</span>
-              <input type="number" min="0" step="0.01" value={activeSettings.efficiency || ""} onChange={(event) => updateSetting("efficiency", event.target.value)} aria-label={`Efficiency in ${FUEL_META[selectedFuel].measure}`}/>
+              <input type="number" min="0" step="0.01" value={activeSettings.efficiency || ""} onChange={(event) => updateSetting("efficiency", event.target.value)} aria-label={`Efficiency in ${FUEL_META[selectedFuel].measure}`} disabled={!canEdit}/>
             </label>
           </div>
           <div className={styles.calculationResult}>
@@ -333,7 +336,7 @@ export default function CostingPanel({ vehicles, trips, dark }: { vehicles: Flee
             <div><span>Fuel cost</span><strong>{calculatorDistance && activeSettings.unitPrice && activeSettings.efficiency ? formatMoney(calculatorSpend) : "—"}</strong></div>
             <div><span>Cost per km</span><strong>{activeSettings.unitPrice && activeSettings.efficiency ? `${formatMoney(calculatorCostPerKm, 2)} / km` : "—"}</strong></div>
           </div>
-          <div className={styles.calculatorNote}>Changing price or efficiency updates fleet estimates and this calculator immediately.</div>
+          <div className={styles.calculatorNote}>{canEdit ? "Changing price or efficiency updates fleet estimates and this calculator immediately." : "Accountant access is read-only. You can adjust the calculator distance and filters, but only Admins and Managers can save costing changes."}</div>
         </section>
       </div>
 
@@ -345,27 +348,27 @@ export default function CostingPanel({ vehicles, trips, dark }: { vehicles: Flee
           <form className={styles.fillUpForm} onSubmit={saveFillUp}>
             <p className="costing-fill-up-hint">Use distance travelled since the previous refill or charge, then enter the units added and receipt total.</p>
             <label className={`${styles.fieldLabel} ${styles.vehicleField}`}>Vehicle
-              <select value={selectedVehicle?.id ?? ""} onChange={(event) => updateFillField("vehicleId", event.target.value)} disabled={!vehicles.length}>
+              <select value={selectedVehicle?.id ?? ""} onChange={(event) => updateFillField("vehicleId", event.target.value)} disabled={!canEdit || !vehicles.length}>
                 {vehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.name} · {FUEL_META[vehicle.fuel].name}</option>)}
                 {!vehicles.length && <option value="">No vehicles available</option>}
               </select>
             </label>
             <label className={styles.fieldLabel}>Distance since last fill <span>km</span>
-              <input type="number" min="0.1" step="0.1" required value={fillUpForm.distanceKm} onChange={(event) => updateFillField("distanceKm", event.target.value)} placeholder="e.g. 420"/>
+              <input type="number" min="0.1" step="0.1" required value={fillUpForm.distanceKm} onChange={(event) => updateFillField("distanceKm", event.target.value)} placeholder="e.g. 420" disabled={!canEdit}/>
             </label>
             <label className={styles.fieldLabel}>Energy added <span>{FUEL_META[fillUpFuel].unit}</span>
-              <input type="number" min="0.01" step="0.01" required value={fillUpForm.quantity} onChange={(event) => updateFillField("quantity", event.target.value)} placeholder={fillUpFuel === "EV" ? "e.g. 180" : "e.g. 42"}/>
+              <input type="number" min="0.01" step="0.01" required value={fillUpForm.quantity} onChange={(event) => updateFillField("quantity", event.target.value)} placeholder={fillUpFuel === "EV" ? "e.g. 180" : "e.g. 42"} disabled={!canEdit}/>
             </label>
             <label className={styles.fieldLabel}>Amount paid <span>₹</span>
-              <input type="number" min="0.01" step="0.01" required value={fillUpForm.amount} onChange={(event) => updateFillField("amount", event.target.value)} placeholder="e.g. 3,864"/>
+              <input type="number" min="0.01" step="0.01" required value={fillUpForm.amount} onChange={(event) => updateFillField("amount", event.target.value)} placeholder="e.g. 3,864" disabled={!canEdit}/>
             </label>
             <div className={styles.measuredResults}>
               <div><span>Measured mileage</span><strong>{measuredMileage ? `${measuredMileage.toFixed(2)} ${FUEL_META[fillUpFuel].measure}` : "—"}</strong></div>
               <div><span>Actual unit rate</span><strong>{measuredUnitPrice ? `${formatMoney(measuredUnitPrice, 2)} / ${FUEL_META[fillUpFuel].unit}` : "—"}</strong></div>
               <div><span>Actual cost / km</span><strong>{measuredCostPerKm ? `${formatMoney(measuredCostPerKm, 2)} / km` : "—"}</strong></div>
             </div>
-            <label className={styles.updateCheckbox}><input type="checkbox" checked={applyFillUp} onChange={(event) => setApplyFillUp(event.target.checked)}/><span>Use this measured price and mileage in {FUEL_META[fillUpFuel].name} estimates</span></label>
-            <button className={styles.primaryButton} type="submit" disabled={!selectedVehicle || !fillDistance || !fillQuantity || !fillAmount}>Save fill-up <span>→</span></button>
+            <label className={styles.updateCheckbox}><input type="checkbox" checked={applyFillUp} onChange={(event) => setApplyFillUp(event.target.checked)} disabled={!canEdit}/><span>Use this measured price and mileage in {FUEL_META[fillUpFuel].name} estimates</span></label>
+            <button className={styles.primaryButton} type="submit" disabled={!canEdit || !selectedVehicle || !fillDistance || !fillQuantity || !fillAmount}>Save fill-up <span>→</span></button>
             {saveMessage&&<span className="costing-save-message" role="status" aria-live="polite">{saveMessage}</span>}
           </form>
         </section>
@@ -426,7 +429,7 @@ export default function CostingPanel({ vehicles, trips, dark }: { vehicles: Flee
         </div> : <div className={styles.emptyState}>No actual fill-ups logged yet. Add a refuel or charge above to build your cost history.</div>}
       </section>
 
-      <p className={styles.disclaimer}>Fuel prices and efficiency presets are editable examples, not live supplier prices. Replace them with your actual fleet rates. All estimates recalculate immediately and are saved locally in this browser.</p>
+      <p className={styles.disclaimer}>{canEdit ? "Fuel prices and efficiency presets are editable examples, not live supplier prices. Replace them with your actual fleet rates. All estimates recalculate immediately and are saved locally in this browser." : "Fuel price and efficiency settings are managed by Admins and Managers. These estimates and fill-up history are saved locally in this browser."}</p>
     </div>
   );
 }

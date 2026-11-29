@@ -47,23 +47,87 @@ export type FleetPerformance = {
   healthy_range?: { min: number; max: number };
 };
 
+export type UserRole = "ADMIN" | "MANAGER" | "ACCOUNTANT" | "HR";
+export type AuthUser = {
+  user_id: string;
+  username: string;
+  email: string;
+  role: UserRole;
+};
+export type AuthSession = {
+  accessToken: string;
+  user: AuthUser;
+};
+
+const AUTH_SESSION_KEY = "wayfinder-auth-session-v1";
+const USER_ROLES: UserRole[] = ["ADMIN", "MANAGER", "ACCOUNTANT", "HR"];
+
+function isUserRole(value: unknown): value is UserRole {
+  return typeof value === "string" && USER_ROLES.includes(value as UserRole);
+}
+
+export function getAuthSession(): AuthSession | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const value = JSON.parse(window.sessionStorage.getItem(AUTH_SESSION_KEY) ?? "null") as AuthSession | null;
+    if (!value?.accessToken || !value.user?.user_id || !isUserRole(value.user.role)) return null;
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+export function saveAuthSession(session: AuthSession) {
+  window.sessionStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(session));
+}
+
+export function clearAuthSession() {
+  if (typeof window !== "undefined") window.sessionStorage.removeItem(AUTH_SESSION_KEY);
+}
+
 export async function backendRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   let response: Response;
+  const headers = new Headers(init.headers);
+  if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  const session = getAuthSession();
+  if (session?.accessToken) headers.set("Authorization", `Bearer ${session.accessToken}`);
   try {
     response = await fetch(`/api/backend/${path.replace(/^\/+/, "")}`, {
       ...init,
       cache: "no-store",
-      headers: init.body ? { "Content-Type": "application/json" } : undefined,
+      headers,
     });
   } catch {
     throw new Error("Could not reach the Flask backend. Check that it is running on port 6050.");
   }
 
   const payload = await response.json().catch(() => ({})) as { status?: string; message?: string };
+  if (response.status === 401 && session?.accessToken) {
+    clearAuthSession();
+    window.dispatchEvent(new CustomEvent("wayfinder:auth-expired"));
+  }
   if (!response.ok || (payload.status && payload.status !== "success")) {
     throw new Error(payload.message || payload.status || `Backend request failed (${response.status}).`);
   }
   return payload as T;
+}
+
+export async function signIn(username: string, password: string): Promise<AuthSession> {
+  const result = await backendRequest<{ access_token: string; user: AuthUser }>("api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ username, password }),
+  });
+  if (!result.access_token || !result.user || !isUserRole(result.user.role)) throw new Error("The backend did not return a valid login session.");
+  const session = { accessToken: result.access_token, user: result.user };
+  saveAuthSession(session);
+  return session;
+}
+
+export async function createStaffAccount(input: { username: string; email: string; password: string; role: Exclude<UserRole, "ADMIN"> }) {
+  return backendRequest<{ message: string; user: AuthUser }>("api/auth/create-staff", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
 }
 
 export async function getVehicles() {
