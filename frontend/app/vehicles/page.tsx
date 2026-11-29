@@ -27,14 +27,15 @@ export default function VehiclesPage() {
     const requiredLicenseType = String(data.get("required_license_type") || "HMV");
     const status = String(data.get("status") || "AVAILABLE");
     const maxCapacity = Number(data.get("capacity"));
+    const place = String(data.get("place") || "").trim();
     try {
-      const result = await backendRequest<{ vehicle_id: string }>("api/vehicle/add", {
+      const result = await backendRequest<{ vehicle_id: string; location: { lat: number; lon: number } }>("api/vehicle/add", {
         method: "POST",
-        body: JSON.stringify({ vehicle_model: name, max_capacity: maxCapacity, status, fuel_type: fuelType, required_license_type: requiredLicenseType, lat: Number(data.get("latitude")), lon: Number(data.get("longitude")) }),
+        body: JSON.stringify({ vehicle_model: name, max_capacity: maxCapacity, status, fuel_type: fuelType, required_license_type: requiredLicenseType, place }),
       });
       const vehicle = toVehicle({ vehicle_id: result.vehicle_id, vehicle_model: name, max_capacity: maxCapacity, status, fuel_type: fuelType, required_license_type: requiredLicenseType } as any);
       setVehicles(prev => [...prev, vehicle]);
-      setBackendVehicles(prev => [...prev, { vehicle_id: result.vehicle_id, vehicle_model: name, max_capacity: maxCapacity, status, fuel_type: fuelType, required_license_type: requiredLicenseType, location: { lat: Number(data.get("latitude")), lon: Number(data.get("longitude")) } } as any]);
+      setBackendVehicles(prev => [...prev, { vehicle_id: result.vehicle_id, vehicle_model: name, max_capacity: maxCapacity, status, fuel_type: fuelType, required_license_type: requiredLicenseType, location: result.location }]);
       setModalOpen(false); setQuery(""); setFilter("All statuses");
       notify(`${name} saved to the fleet backend`);
     } catch (error) {
@@ -90,8 +91,8 @@ export default function VehiclesPage() {
         <label>Vehicle model<input name="model" placeholder="e.g. Tata Prima 5530.S" required autoFocus /></label>
         <div className="form-row"><label>Max capacity (kg)<input name="capacity" type="number" min="1" step="1" placeholder="e.g. 16000" required /></label><label>Fuel type<select name="fuel_type" defaultValue="DIESEL"><option value="DIESEL">Diesel</option><option value="PETROL">Petrol</option><option value="CNG">CNG</option><option value="EV">Electric</option></select></label></div>
         <div className="form-row"><label>Required driver licence<select name="required_license_type" defaultValue="HMV"><option value="LMV">LMV</option><option value="HMV">HMV</option><option value="TRANS">TRANS</option><option value="MCWG">MCWG</option></select></label><label>Status<select name="status" defaultValue="AVAILABLE"><option value="AVAILABLE">Available</option><option value="ON_DELIVERY">On delivery</option><option value="MAINTENANCE">Maintenance</option></select></label></div>
-        <div className="form-row"><label>Latitude<input name="latitude" type="number" min="-90" max="90" step="any" placeholder="12.9716" required /></label><label>Longitude<input name="longitude" type="number" min="-180" max="180" step="any" placeholder="77.5946" required /></label></div>
-        <div className="modal-note"><Icon name="pin" size={15} /> The backend requires a GPS location; registration numbers and live fuel levels are not stored by this API.</div>
+        <label>Location / place<input name="place" placeholder="e.g. Andheri, Mumbai" required /></label>
+        <div className="modal-note"><Icon name="pin" size={15} /> The backend resolves this place to map coordinates. Registration numbers and live fuel levels are not stored by this API.</div>
         <div className="modal-actions"><button type="button" className="button-secondary" onClick={() => setModalOpen(false)}>Cancel</button><button className="button-primary" type="submit"><Icon name="plus" size={16} />Add vehicle</button></div>
       </form>
     </div>}

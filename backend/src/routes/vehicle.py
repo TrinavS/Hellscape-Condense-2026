@@ -5,6 +5,7 @@ from ..utils.permissions import role_required
 
 from ..models.vehicle import Vehicle
 from ..models.vehicle_telemetry import VehicleTelemetry
+from ..services.ors_service import geocode_place, ORSError
 
 vehicle_bp = Blueprint("vehicle", __name__, url_prefix="/api/vehicle")
 
@@ -34,7 +35,17 @@ def add_vehicle():
     if not fuel_type: return {"status": "No fuel type"}, 400
 
     try:
-        location = _location_from(data)
+        place = str(data.get("place") or "").strip()
+        location_label = None
+        if place:
+            try:
+                resolved = geocode_place(place)
+            except ORSError as e:
+                return {"status": "failed", "message": str(e)}, 502
+            location = [resolved["lon"], resolved["lat"]]
+            location_label = resolved["label"]
+        else:
+            location = _location_from(data)
         if not location: return {"status": "No location"}, 400
         dataset = Vehicle(
             vehicle_model=model,
@@ -53,6 +64,8 @@ def add_vehicle():
         return {
             "status": "success",
             "vehicle_id": str(dataset.vehicle_id),
+            "location": {"lat": location[1], "lon": location[0]},
+            "location_label": location_label,
             "message": "Gaadi added"
         }, 200
 

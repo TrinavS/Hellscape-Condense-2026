@@ -43,6 +43,7 @@ export function FleetTable({
         <thead>
           <tr>
             <th>VEHICLE / MODEL</th>
+            <th>VEHICLE ID</th>
             <th>REGISTRATION</th>
             <th aria-sort={sortAsc ? "ascending" : "descending"}>
               <button className="sort-button" aria-label={`Sort vehicles by name ${sortAsc ? "descending" : "ascending"}`} onClick={sort}>
@@ -60,9 +61,10 @@ export function FleetTable({
             <td>
               <div className="vehicle-cell">
                 <span className={`vehicle-cell-icon ${v.fuel === "EV" ? "ev-icon" : ""}`}><Icon name="truck" size={17} /></span>
-                <span><strong>{v.model}</strong><small>{v.id}</small></span>
+                <span><strong>{v.model}</strong></span>
               </div>
             </td>
+            <td style={{ fontFamily: "monospace", fontSize: 12, whiteSpace: "nowrap" }}>{v.id}</td>
             <td className="registration">{v.plate}</td>
             <td><button className="details-link" onClick={() => onSelectVehicle(v)} aria-label={`View details for ${v.name}`}>{v.name}</button></td>
             <td><Badge tone={statusTone(v.status)}>{v.status}</Badge></td>
