@@ -15,8 +15,8 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ## Current scope
 
-The workspace currently uses sample data in the browser. Navigation, search, status filters, vehicle sorting, role previews, theme toggle, and add vehicle/driver/trip forms work locally. The map is a stylized preview and does not use GPS or a tile provider.
+The dashboard connects to the Flask backend through its API proxy. It includes authenticated fleet and driver management, trip dispatch and lifecycle views, maintenance, costing, role-based controls, and a live-map viewer. New vehicles require a registration ID and place name; the backend geocodes the place. Vehicle listings show backend vehicle IDs and registration IDs.
 
-The API, authentication, live telemetry, persistent CRUD, invitations, and server-enforced permissions still need a backend contract and endpoint implementation. Role gating in the browser only controls the interface; it is not a security boundary.
+The map displays backend fleet positions, telemetry, and saved trip routes. Kafka telemetry is consumed by the backend; the simulation is not yet a Kafka producer. Backend authorization remains authoritative; frontend role checks only control displayed actions.
 
 The visual system follows the Calm Mobility palette: Deep Navy `#142D4E`, Ocean Blue `#247BA0`, Teal `#35AFA0`, Warm White `#F3F6F5`, and Charcoal `#263746`.

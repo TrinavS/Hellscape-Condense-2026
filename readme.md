@@ -5,12 +5,14 @@ Wayfinder is a fleet operations dashboard with a Flask/MongoDB backend, a C++17 
 ## Features
 
 - Vehicle and driver directories with role-protected backend operations.
+- Vehicle creation requires a unique registration ID and a place name; the backend geocodes the place and stores resolved coordinates. The vehicle directory shows registration and backend vehicle IDs.
 - Manual trip assignment using the C++ fleet engine, which selects available vehicles and compatible drivers.
 - Automatic dispatch for queued requests, with a configurable batching window and retries when resources become available.
 - Request lifecycle tracking: `RECEIVED`, `PLANNED`, `ASSIGNED`, `ACTIVE`, `COMPLETED`, and `BLOCKED`, including reasons such as `NO_DRIVER`.
 - Place-name trip entry. The backend resolves pickup and drop-off names with OpenRouteService (ORS), then uses the resulting coordinates for assignment and route calculation.
 - ORS road geometry, route distance and estimated duration, plus reverse-geocoded place labels when configured.
 - Kafka consumption of vehicle GPS/status events and dispatch requests. Vehicle telemetry updates backend locations and is forwarded to the map viewer.
+- Telemetry uses versioned JSON events with WGS84 `{ "lat", "lon" }` coordinates; see [backend/TELEMETRY_FORMAT.md](backend/TELEMETRY_FORMAT.md). The backend consumes Kafka; the simulation does not yet publish Kafka messages.
 - Control center for active work, upcoming assignments, blocked requests, and fleet alerts; operators can retry blocked requests, start/complete trips, or use manual assignment.
 - Maintenance scheduling and status updates. Vehicles under active maintenance are excluded from dispatch.
 - Fleet map viewer using the generated regional network as its backdrop and backend-supplied vehicle positions and saved routes.
@@ -98,7 +100,7 @@ From the repository root:
 python -m simulation
 ```
 
-The viewer listens on port `6060`. The dashboard embeds it and sends the authenticated backend fleet snapshot to the map using a window message. The map displays registered vehicle positions, telemetry movement/speed when available, and saved trip road geometry. Without saved ORS geometry it falls back to the planned stop path.
+The viewer listens on port `6060`. The dashboard embeds it and sends the authenticated backend fleet snapshot to the map using a window message. The map displays registered vehicle positions, telemetry movement/speed when available, and saved trip road geometry. Without saved ORS geometry it falls back to the planned stop path. The fixed five-vehicle scenario and simulation Kafka producer are pending approval and are not implemented yet.
 
 ## Build the C++ engine
 
