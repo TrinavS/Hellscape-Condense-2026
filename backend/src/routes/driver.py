@@ -1,11 +1,14 @@
 from flask import Blueprint, request
 from uuid import UUID
 
+from ..utils.permissions import role_required
+
 from ..models.driver import Driver
 
 driver_bp = Blueprint("driver", __name__, url_prefix="/api/drivers")
 
 @driver_bp.post("/add")
+@role_required("ADMIN", "MANAGER", "HR")
 def add_driver():
     data = request.get_json()
 
@@ -44,6 +47,7 @@ def add_driver():
         return {"status": "failed", "message": str(e)}, 500
 
 @driver_bp.get("/")
+@role_required("ADMIN", "MANAGER", "HR", "ACCOUNTANT")
 def get_drivers():
     prefix = request.args.get("prefix", "")
     status = request.args.get("status")
@@ -72,6 +76,7 @@ def get_drivers():
     }, 200
 
 @driver_bp.delete("/<vehicle_id>")
+@role_required("ADMIN", "MANAGER", "HR")
 def delete_vehicle(vehicle_id):
     try:
         vehicle_id = UUID(vehicle_id)

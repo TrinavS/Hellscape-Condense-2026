@@ -1,6 +1,8 @@
 from flask import Blueprint, request
 from uuid import UUID
 
+from ..utils.permissions import role_required
+
 from ..models.vehicle import Vehicle
 
 vehicle_bp = Blueprint("vehicle", __name__, url_prefix="/api/vehicle")
@@ -15,6 +17,7 @@ def _location_from(data):
     return [lon, lat]  # GeoJSON is longitude first
 
 @vehicle_bp.post("/add")
+@role_required("ADMIN", "MANAGER", "HR")
 def add_vehicle():
     data = request.get_json()
     if not data: return {"status": "failed"}, 400
@@ -54,6 +57,7 @@ def add_vehicle():
         }, 500
 
 @vehicle_bp.get("/")
+@role_required("ADMIN", "MANAGER", "ACCOUNTANT", "HR")
 def get_vehicles():
     prefix = request.args.get("prefix", "")
     status = request.args.get("status")
@@ -78,6 +82,7 @@ def get_vehicles():
     }, 200
 
 @vehicle_bp.delete("/<vehicle_id>")
+@role_required("ADMIN", "MANAGER", "HR")
 def delete_vehicle(vehicle_id):
     try:
         vehicle_id = UUID(vehicle_id)

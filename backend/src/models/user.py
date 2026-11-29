@@ -1,7 +1,12 @@
 import uuid
 from mongoengine import Document, UUIDField, StringField
 
-ROLES = ("ADMIN", "FLEET_MANAGER", "DISPATCHER", "DRIVER")
+ROLES = ("ADMIN", "MANAGER", "ACCOUNTANT", "HR")
+
+# ADMIN=all access
+# Accountant=read only access of analytics
+# Manager=read and write vehicles and trips
+# HR= read and wirte of drivers
 
 class User(Document):
     meta = {"collection": "users"}
@@ -10,7 +15,7 @@ class User(Document):
     username = StringField(max_length=50, required=True, unique=True)
     email = StringField(max_length=255, required=True, unique=True)
     password_hash = StringField(required=True)
-    role = StringField(choices=ROLES, default="DRIVER")
+    role = StringField(choices=ROLES, default="HR")
 
     def to_dict(self):
         return {

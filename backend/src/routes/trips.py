@@ -3,6 +3,8 @@ import uuid
 from flask import Blueprint, jsonify, request
 from pymongo.errors import PyMongoError
 
+from ..utils.permissions import role_required
+
 from ..services import fleet_engine_service as fleet
 from ..models.trip import Trip
 from ..services.fleet_engine_service import release_vehicle
@@ -17,6 +19,7 @@ def _fail(message: str, code: int, **extra):
 
 
 @trips_bp.route("/", methods=["GET"])
+@role_required("ADMIN", "MANAGER", "ACCOUNTANT", "HR")
 def get_trips():
     """Return recent saved assignments for the frontend trip directory."""
     limit = max(1, min(request.args.get("limit", 100, type=int), 200))
@@ -40,6 +43,7 @@ def get_trips():
 
 
 @trips_bp.route("/engine", methods=["GET"])
+@role_required("ADMIN", "MANAGER", "ACCOUNTANT", "HR")
 def engine_health():
     """Quick check that the C++ extension can be imported."""
     try:
@@ -49,6 +53,7 @@ def engine_health():
 
 
 @trips_bp.route("/assign", methods=["POST"])
+@role_required("ADMIN", "MANAGER", "HR")
 def assign_trip():
     """
     Single request:

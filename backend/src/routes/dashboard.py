@@ -2,6 +2,8 @@
 import datetime as dt
 from flask import Blueprint, jsonify, request
 
+from ..utils.permissions import role_required
+
 from ..models.trip import Trip
 from ..models.vehicle import Vehicle
 from ..models.driver import Driver
@@ -137,6 +139,7 @@ def _calculate_performance(metric, period, now):
 
 
 @dashboard_bp.get("/summary")
+@role_required("ADMIN", "MANAGER", "ACCOUNTANT", "HR")
 def dashboard_summary():
     total_vehicles = Vehicle.objects.count()
     available_vehicles = Vehicle.objects(status="AVAILABLE").count()
@@ -183,6 +186,7 @@ def dashboard_summary():
 
 
 @dashboard_bp.get("/fleet-performance")
+@role_required("ADMIN", "MANAGER", "ACCOUNTANT", "HR")
 def fleet_performance():
     metric = request.args.get("metric", "utilisation")
     period = request.args.get("period", 7, type=int)

@@ -39,7 +39,7 @@ def register():
         username=username,
         email=email,
         password_hash=bcrypt.generate_password_hash(password).decode("utf-8"),
-        role="DRIVER"
+        role="HR"
     )
 
     user.save()
@@ -92,7 +92,7 @@ def create_staff():
     password = data.get("password")
     role = data.get("role")
 
-    if role not in ("FLEET_MANAGER", "DISPATCHER"):
+    if role not in ("MANAGER", "ACCOUNTANT", "HR"):
         return {"message": "Invalid staff role"}, 400
 
     if User.objects(username=username).first():

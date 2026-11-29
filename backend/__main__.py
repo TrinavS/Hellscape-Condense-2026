@@ -9,10 +9,15 @@ from .src.auth.auth import auth_bp
 from .src.routes.dashboard import dashboard_bp
 from .src.routes.costing import costing_bp
 
+from datetime import timedelta
+import os
+
 from flask_jwt_extended import JWTManager
 
 
 app = Flask(__name__)
+app.config["JWT_SECRET_KEY"] = os.environ["JWT_SECRET_KEY"]
+app.config["JWT_ACCESS_TOKEN_EXPIRES"] = timedelta(hours=1)
 jwt = JWTManager(app)
 
 # blueprints
