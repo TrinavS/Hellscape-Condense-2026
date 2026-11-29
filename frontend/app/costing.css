@@ -595,3 +595,14 @@
   border-color: rgba(36, 123, 160, .42) !important;
   backdrop-filter: blur(10px);
 }
+
+/* Readability overrides */
+.costing-page { font-size: 14px; }
+.costing-notice { font-size: 13px; }
+.costing-metric-label { font-size: 13px; }
+.costing-metric-foot { font-size: 12px; }
+.costing-panel-heading p, .costing-disclaimer, .costing-panel-footnote, .costing-form-note { font-size: 13px; line-height: 1.5; }
+.costing-trip-table th { font-size: 12px; padding: 12px 10px; }
+.costing-trip-table td { font-size: 14px; padding: 12px 10px; }
+.costing-input, .costing-select, .costing-field input, .costing-field select { font-size: 14px; min-height: 42px; }
+.costing-primary-button, .costing-secondary-button { font-size: 14px; min-height: 42px; }

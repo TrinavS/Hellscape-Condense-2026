@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import "./costing.css";
+import { FleetProvider } from "./providers/FleetProvider";
+import { AppShell } from "./components/AppShell";
 
 export const metadata: Metadata = {
   title: "Wayfinder | Fleet intelligence",
@@ -10,7 +12,11 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <FleetProvider>
+          <AppShell>{children}</AppShell>
+        </FleetProvider>
+      </body>
     </html>
   );
 }
