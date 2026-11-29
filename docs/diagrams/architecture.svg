@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1040" viewBox="0 0 1600 1040" role="img" aria-labelledby="title desc">
+  <title id="title">Wayfinder Fleet Operations architecture</title>
+  <desc id="desc">Architecture showing the Next.js operator workspace, Flask API and MongoDB, C++ assignment engine, the simulation and Kafka telemetry path through Condense, and optional OpenRouteService integration. The simulated trucks are not connected to or controlled by Wayfinder.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#64748b"/></marker>
+    <marker id="tealArrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#0f766e"/></marker>
+    <style>
+      text{font-family:Inter,Segoe UI,Arial,sans-serif;fill:#172033}.title{font-size:34px;font-weight:700}.sub{font-size:16px;fill:#64748b}.zone{font-size:13px;font-weight:700;letter-spacing:1.4px;fill:#64748b}.h{font-size:20px;font-weight:700}.p{font-size:15px;fill:#475569}.small{font-size:13px;fill:#64748b}.edge{fill:none;stroke:#64748b;stroke-width:2.2;marker-end:url(#arrow)}.stream{fill:none;stroke:#0f766e;stroke-width:3;marker-end:url(#tealArrow)}.dash{stroke-dasharray:8 7}
+    </style>
+  </defs>
+  <rect width="1600" height="1040" fill="#f7f9fc"/>
+  <text x="72" y="72" class="title">Wayfinder Fleet Operations</text>
+  <text x="72" y="104" class="sub">System architecture · operator workflows, data services, and the demo telemetry stream</text>
+
+  <rect x="55" y="145" width="1485" height="205" rx="20" fill="#eef2ff" stroke="#c7d2fe"/>
+  <text x="82" y="178" class="zone">OPERATOR WORKSPACE</text>
+  <rect x="92" y="202" width="350" height="112" rx="14" fill="#fff" stroke="#a5b4fc" stroke-width="2"/>
+  <text x="118" y="239" class="h">Fleet manager / staff</text><text x="118" y="267" class="p">Sign in · review fleet · manage trips</text><text x="118" y="291" class="small">Role determines available sections/actions</text>
+  <rect x="572" y="202" width="435" height="112" rx="14" fill="#fff" stroke="#818cf8" stroke-width="2"/>
+  <text x="598" y="239" class="h">Next.js web application</text><text x="598" y="267" class="p">Overview · vehicles · drivers · live map</text><text x="598" y="291" class="small">Trips · maintenance · fatigue · costing · RBAC</text>
+  <rect x="1155" y="202" width="322" height="112" rx="14" fill="#fff" stroke="#818cf8" stroke-width="2"/>
+  <text x="1181" y="239" class="h">API proxy</text><text x="1181" y="267" class="p">Forwards web requests to Flask</text><text x="1181" y="291" class="small">Backend API on port 6050 by default</text>
+  <path d="M442 258H562" class="edge"/><path d="M1007 258H1145" class="edge"/><path d="M1145 286H1017" class="edge"/>
+
+  <rect x="55" y="385" width="1485" height="235" rx="20" fill="#ecfdf5" stroke="#a7f3d0"/>
+  <text x="82" y="418" class="zone">APPLICATION AND DATA SERVICES</text>
+  <rect x="92" y="446" width="380" height="136" rx="14" fill="#fff" stroke="#34d399" stroke-width="2"/>
+  <text x="118" y="482" class="h">Flask backend</text><text x="118" y="510" class="p">Authenticated fleet and trip APIs</text><text x="118" y="535" class="p">Kafka consumer · request batching</text><text x="118" y="560" class="small">Validation · reservation · persistence</text>
+  <rect x="610" y="446" width="355" height="136" rx="14" fill="#fff" stroke="#34d399" stroke-width="2"/>
+  <text x="636" y="482" class="h">C++17 assignment engine</text><text x="636" y="510" class="p">Fleet, driver, and request optimization</text><text x="636" y="535" class="p">Called from Python through pybind11</text><text x="636" y="560" class="small">Returns assignments, routes, unassigned reasons</text>
+  <rect x="1110" y="446" width="365" height="136" rx="14" fill="#fff" stroke="#34d399" stroke-width="2"/>
+  <text x="1136" y="482" class="h">MongoDB</text><text x="1136" y="510" class="p">Vehicles · drivers · trips · requests</text><text x="1136" y="535" class="p">Telemetry · maintenance · user records</text><text x="1136" y="560" class="small">Current location/status and operational state</text>
+  <path d="M1264 314V374H282V436" class="edge"/><path d="M472 514H600" class="edge"/><path d="M965 514H1100" class="edge"/><path d="M1110 552H482" class="edge"/>
+
+  <rect x="55" y="655" width="1485" height="320" rx="20" fill="#f0fdfa" stroke="#99f6e4"/>
+  <text x="82" y="688" class="zone">DEMO TELEMETRY STREAM</text>
+  <rect x="92" y="728" width="285" height="130" rx="14" fill="#fff" stroke="#5eead4" stroke-width="2"/>
+  <text x="116" y="765" class="h">Simulation service</text><text x="116" y="793" class="p">5 test vehicles · fixed route</text><text x="116" y="818" class="small">Emits one telemetry event per vehicle</text><text x="116" y="839" class="small">No real truck connection or control</text>
+  <rect x="485" y="728" width="220" height="130" rx="14" fill="#fff" stroke="#5eead4" stroke-width="2"/>
+  <text x="509" y="765" class="h">Kafka</text><text x="509" y="793" class="p">Configured topic</text><text x="509" y="818" class="small">Vehicle events keyed</text><text x="509" y="839" class="small">by registered ID</text>
+  <rect x="817" y="716" width="310" height="154" rx="14" fill="#ccfbf1" stroke="#14b8a6" stroke-width="2"/>
+  <text x="841" y="755" class="h">Condense pipeline</text><text x="841" y="783" class="p">Configured input → processing → output</text><text x="841" y="811" class="small">Output topic is consumed by backend</text><text x="841" y="837" class="small">Internal processing is deployment-configured</text>
+  <rect x="1240" y="728" width="240" height="130" rx="14" fill="#fff" stroke="#5eead4" stroke-width="2"/>
+  <text x="1264" y="765" class="h">Live map</text><text x="1264" y="793" class="p">Positions · saved trips</text><text x="1264" y="818" class="small">Refreshes through web</text><text x="1264" y="839" class="small">and backend API</text>
+  <path d="M377 793H475" class="stream"/><path d="M705 793H807" class="stream"/><path d="M1127 793H1229" class="stream"/><path d="M922 716V638H282V592" class="stream"/>
+
+  <rect x="92" y="894" width="380" height="56" rx="12" fill="#fff" stroke="#cbd5e1"/>
+  <text x="114" y="918" class="p">OpenRouteService (optional)</text><text x="114" y="939" class="small">Place geocoding and road geometry via backend</text>
+  <path d="M282 582V884" class="edge dash"/>
+  <rect x="610" y="894" width="865" height="56" rx="12" fill="#fff" stroke="#cbd5e1"/>
+  <text x="632" y="918" class="p">Authorization is enforced by backend roles; frontend adapts navigation and controls.</text><text x="632" y="939" class="small">ORS estimates are route estimates, not live-traffic ETAs. Synthetic network is a map backdrop.</text>
+</svg>
