@@ -6,13 +6,14 @@ Run from the repository root with ``python -m backend.src.services.kafka_consume
 Configuration is supplied through environment variables:
   KAFKA_BOOTSTRAP_SERVERS  required, comma-separated broker addresses
   KAFKA_TOPICS             required, comma-separated names/patterns; no topic is hardcoded
-  KAFKA_AUTO_OFFSET_RESET  earliest or latest (default: earliest)
+  KAFKA_AUTO_OFFSET_RESET  earliest or latest (default: latest)
+  KAFKA_API_VERSION        optional dotted broker version (default: 0.10.2)
   KAFKA_MESSAGE_HANDLER   optional ``package.module:function`` for raw record processing
 
 This consumer deliberately does not join a consumer group: it assigns itself every
 partition of the configured topics, so no group.id or group ACL is required. Offsets
 are not committed, which means each start reads from the configured reset position
-(earliest by default) and every running instance reads all partitions. Topic entries
+(latest by default) and every running instance reads all partitions. Topic entries
 beginning with ``^`` are treated as regular expressions over the broker's topic list.
 Without a custom handler, records are consumed as opaque bytes and only metadata is
 logged.
@@ -27,7 +28,7 @@ import re
 import signal
 import threading
 from dataclasses import dataclass
-from typing import Callable
+from typing import Any, Callable
 
 log = logging.getLogger("backend.kafka_consumer")
 _stop = threading.Event()
@@ -60,6 +61,7 @@ class ConsumerSettings:
     sasl_username: str | None = None
     sasl_password: str | None = None
     ssl_ca_location: str | None = None
+    api_version: tuple[int, int, int] = (0, 10, 2)
 
     @classmethod
     def from_env(cls) -> "ConsumerSettings":
@@ -75,9 +77,21 @@ class ConsumerSettings:
         if not topics:
             raise ValueError("KAFKA_TOPICS must list one or more topics or patterns")
 
-        offset_reset = os.getenv("KAFKA_AUTO_OFFSET_RESET", "earliest").strip().lower()
+        offset_reset = os.getenv("KAFKA_AUTO_OFFSET_RESET", "latest").strip().lower()
         if offset_reset not in {"earliest", "latest"}:
             raise ValueError("KAFKA_AUTO_OFFSET_RESET must be earliest or latest")
+
+        raw_api_version = os.getenv("KAFKA_API_VERSION", "").strip()
+        if raw_api_version:
+            try:
+                parts = tuple(int(part) for part in raw_api_version.split("."))
+            except ValueError as exc:
+                raise ValueError("KAFKA_API_VERSION must be a dotted version such as 2.1.0") from exc
+            if len(parts) != 3:
+                raise ValueError("KAFKA_API_VERSION must be a dotted version such as 2.1.0")
+            api_version = (parts[0], parts[1], parts[2])
+        else:
+            api_version = (0, 10, 2)
 
         username = os.getenv("KAFKA_SASL_USERNAME")
         password = os.getenv("KAFKA_SASL_PASSWORD")
@@ -102,16 +116,23 @@ class ConsumerSettings:
             sasl_username=username,
             sasl_password=password,
             ssl_ca_location=os.getenv("KAFKA_SSL_CA_LOCATION"),
+            api_version=api_version,
         )
 
-    def client_config(self) -> dict[str, str | bool | None]:
+    def client_config(self) -> dict[str, Any]:
         # group_id=None disables group coordination entirely: no coordinator lookup,
-        # no group ACL requirement, and no committed offsets.
-        config: dict[str, str | bool | None] = {
+        # no group ACL requirement, and no committed offsets. Fetch sizes are kept
+        # small so a large backlog cannot be buffered into memory in one shot.
+        config: dict[str, Any] = {
             "bootstrap_servers": self.bootstrap_servers,
             "group_id": None,
             "auto_offset_reset": self.offset_reset,
             "enable_auto_commit": False,
+            "api_version": self.api_version,
+            "fetch_min_bytes": 1,
+            "fetch_max_bytes": 4 * 1024 * 1024,
+            "max_partition_fetch_bytes": 512 * 1024,
+            "fetch_max_wait_ms": 500,
         }
         if self.client_id:
             config["client_id"] = self.client_id
@@ -346,7 +367,7 @@ def run_consumer(settings: ConsumerSettings, handler: MessageHandler) -> None:
             ", ".join(settings.topics),
         )
         while not _stop.is_set():
-            for records in consumer.poll(timeout_ms=1000).values():
+            for records in consumer.poll(timeout_ms=1000, max_records=100).values():
                 for message in records:
                     handler(_to_record(message))
     finally:
