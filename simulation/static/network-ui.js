@@ -675,6 +675,7 @@ function niceDistance(value) {
 
 function drawScaleBar(p) {
   const { width, height } = state.size;
+  if (width < 560) return;
   const kmPerPixel = 111.32 / p.scale;
   let distance = niceDistance(kmPerPixel * 90);
   let length = distance / kmPerPixel;
@@ -1093,6 +1094,30 @@ function handleNodeClick(node) {
   refreshSelection();
 }
 
+function goToNode(id) {
+  const node = state.graph.nodes[id];
+  if (!node) {
+    showStatus(
+      `Node ${id} does not exist (valid IDs: 0–${state.graph.nodes.length - 1}).`,
+      "error",
+    );
+    return;
+  }
+  if (node.cityId === INTERCITY_CITY_ID) {
+    state.cityFilter = "all";
+  } else if (state.cityFilter !== "all" && node.cityId !== state.cityFilter) {
+    state.cityFilter = node.cityId;
+  }
+  state.activeRouteId = null;
+  state.selectedNodeId = node.id;
+  state.view.centerLat = node.lat;
+  state.view.centerLng = node.lng;
+  state.view.scale = Math.max(state.view.scale, 1600);
+  syncUrl();
+  refreshAll();
+  showStatus(`Jumped to node ${node.id}.`, "success");
+}
+
 function setAsStart(node) {
   state.startId = node.id;
   state.endId = null;
@@ -1312,6 +1337,19 @@ function bindEvents() {
     copyText(lines.join("\n"), "Network summary copied.");
   });
 
+  const jumpToNode = () => {
+    const id = Number($("node-search").value);
+    if (!Number.isInteger(id) || id < 0) {
+      showStatus("Enter a non-negative node ID.", "error");
+      return;
+    }
+    goToNode(id);
+  };
+  $("node-search-go").addEventListener("click", jumpToNode);
+  $("node-search").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") jumpToNode();
+  });
+
   $("zoom-in").addEventListener("click", () => {
     zoomAt(state.size.width / 2, state.size.height / 2, 1.35);
   });
@@ -1465,10 +1503,6 @@ function init() {
   buildCityChips();
   bindEvents();
   resizeCanvas();
-  if (!state.fitted) {
-    state.fitted = true;
-    fitToFilter();
-  }
   if (state.path) {
     const pathBounds = boundsForNodes(
       state.path.nodeIds.map((id) => graph.nodes[id]),
