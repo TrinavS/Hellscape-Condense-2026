@@ -52,6 +52,24 @@ public:
     size_t arcCount() const {
         return graph.arcCount();
     }
+    py::dict findNearestNode(double latitude, double longitude) const {
+
+        const auto* node = graph.findNearestNode(latitude, longitude);
+
+        py::dict response;
+
+        if (!node) {
+            response["found"] = false;
+            return response;
+        }
+
+        response["found"] = true;
+        response["node_id"] = node->id;
+        response["latitude"] = node->lat;
+        response["longitude"] = node->lng;
+
+        return response;
+    }
 
 private:
     graph::Graph graph;
