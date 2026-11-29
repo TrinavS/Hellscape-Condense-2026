@@ -9,7 +9,7 @@ add_executable(routing_test
     src/main.cpp
     src/graph/Graph.cpp
     src/graph/MapLoader.cpp
-    src/algorithms/AStar.cpp
+    src/algorithm/Astar.cpp
 )
 
 target_include_directories(routing_test PRIVATE include)
