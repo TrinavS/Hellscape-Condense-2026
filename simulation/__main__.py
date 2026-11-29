@@ -10,8 +10,13 @@ artifacts from simulation/static/network/.
 
 from flask import Flask, render_template
 
+from .services.routing_service import RoutingService
+from .routes.routing import init_routing_routes
+
 app = Flask(__name__)
 
+routing_service = RoutingService()
+app.register_blueprint(init_routing_routes(routing_service))
 
 @app.get("/")
 def index():
