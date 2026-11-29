@@ -100,13 +100,13 @@ const nav: { label: Section; icon: string; group?: string }[] = [
 const roleSections: Record<UserRole, Section[]> = {
   ADMIN: ["Overview", "Live map", "Vehicles", "Drivers", "Trips", "Costing", "RBAC"],
   MANAGER: ["Overview", "Live map", "Vehicles", "Drivers", "Trips", "Costing"],
-  ACCOUNTANT: ["Overview", "Costing"],
-  HR: ["Overview", "Drivers"],
+  ACCOUNTANT: ["Overview", "Live map", "Vehicles", "Drivers", "Trips", "Costing"],
+  HR: ["Overview", "Live map", "Vehicles", "Drivers", "Trips", "Costing"],
 };
 const roleDescriptions: Record<UserRole, string> = {
   ADMIN: "Full workspace access, including creating staff accounts.",
-  MANAGER: "Fleet operations and costing management.",
-  ACCOUNTANT: "Read-only analytics and costing access.",
+  MANAGER: "Read and write access to vehicles and trips.",
+  ACCOUNTANT: "Read-only access to analytics.",
   HR: "Driver directory and driver record management.",
 };
 
@@ -170,9 +170,9 @@ export default function Home() {
   const role = authSession?.user.role ?? null;
   const allowedSections = role ? roleSections[role] : [];
   const visibleNav = nav.filter(item => allowedSections.includes(item.label));
-  const canManageVehicles = role === "ADMIN" || role === "MANAGER" || role === "HR";
-  const canManageDrivers = role === "ADMIN" || role === "MANAGER" || role === "HR";
-  const canManageTrips = role === "ADMIN" || role === "MANAGER" || role === "HR";
+  const canManageVehicles = role === "ADMIN" || role === "MANAGER";
+  const canManageDrivers = role === "ADMIN" || role === "HR";
+  const canManageTrips = role === "ADMIN" || role === "MANAGER";
   const canEditCosting = role === "ADMIN" || role === "MANAGER";
   const userName = authSession?.user.username ?? "";
   const userInitials = userName.split(/[\s._-]+/).filter(Boolean).map(part => part[0]).join("").slice(0, 2).toUpperCase() || "U";
@@ -654,10 +654,10 @@ function RBACPanel({ user, notify }: { user: AuthUser; notify: (message: string)
   }
   const permissionRows: [string, UserRole[]][] = [
     ["Read dashboard, vehicles, drivers and trips", ["ADMIN", "MANAGER", "ACCOUNTANT", "HR"]],
-    ["Create or update vehicles", ["ADMIN", "MANAGER", "HR"]],
-    ["Create or update driver records", ["ADMIN", "MANAGER", "HR"]],
-    ["Assign trips through the fleet engine", ["ADMIN", "MANAGER", "HR"]],
-    ["Create or delete fuel-log records", ["ADMIN", "MANAGER"]],
+    ["Manage vehicle records", ["ADMIN", "MANAGER"]],
+    ["Manage driver records", ["ADMIN", "HR"]],
+    ["Assign trips through the fleet engine", ["ADMIN", "MANAGER"]],
+    ["Manage costing records", ["ADMIN", "MANAGER"]],
     ["Create staff accounts", ["ADMIN"]],
   ];
   return <div className="rbac-layout">
