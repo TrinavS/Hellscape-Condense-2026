@@ -35,9 +35,9 @@
           <div class="simulation-clock"><span class="clock-dot"></span><span>SIM TIME</span><strong id="simulation-clock">08:00</strong></div>
           <label class="sim-speed-control">Speed
             <select id="simulation-speed" aria-label="Simulation speed">
-              <option value="60">1×</option>
-              <option value="120">2×</option>
-              <option value="240">4×</option>
+              <option value="1">1×</option>
+              <option value="2">2×</option>
+              <option value="4">4×</option>
             </select>
           </label>
           <button id="simulation-toggle" class="button button-primary" type="button">Pause simulation</button>
@@ -78,7 +78,7 @@
             <div class="map-overlay map-bottom-left">
               <div class="legend">
                 <span><i class="truck-dot truck-moving"></i>Moving</span>
-                <span><i class="truck-dot truck-delayed"></i>Delayed</span>
+                <span><i class="truck-dot truck-delayed"></i>At destination</span>
                 <span><i class="line line-live-route"></i>Planned road route</span>
               </div>
             </div>
@@ -106,7 +106,7 @@
             <div class="stat-grid">
               <div class="stat"><span>Trucks</span><strong id="sim-stat-total">—</strong></div>
               <div class="stat"><span>Moving</span><strong id="sim-stat-moving">—</strong></div>
-              <div class="stat"><span>Delayed</span><strong id="sim-stat-delayed">—</strong></div>
+              <div class="stat"><span>Arrived</span><strong id="sim-stat-delayed">—</strong></div>
               <div class="stat"><span>Fleet distance</span><strong id="sim-stat-distance">—</strong></div>
             </div>
             <div id="city-breakdown" class="city-breakdown fleet-city-breakdown"></div>

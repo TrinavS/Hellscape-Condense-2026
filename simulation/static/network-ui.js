@@ -54,20 +54,7 @@ const LIVE_ROUTE_PLANS = [
   { id: "nashik-sinnar", name: "Nashik → Sinnar", cityId: 2, start: { lat: 19.9975, lng: 73.7898 }, end: { lat: 19.8454, lng: 73.9987 } },
 ];
 
-const FLEET_ASSIGNMENTS = [
-  ["MH-02-TR-4821", "mumbai-thane", 0, 0.19, 64, "Arjun Mehta", 18.4],
-  ["MH-04-KX-7204", "mumbai-thane", 1, 0.69, 48, "Meera Iyer", 12.6],
-  ["MH-43-AC-1120", "navi-panvel", 0, 0.27, 57, "Priya Nair", 4.2],
-  ["MH-46-BR-2029", "navi-panvel", 1, 0.76, 51, "Karan Singh", 8.8],
-  ["MH-12-XY-8316", "mumbai-pune", 0, 0.16, 72, "Rohan Das", 26.3],
-  ["MH-14-PL-2917", "mumbai-pune", 1, 0.61, 66, "Divya Rao", 14.1],
-  ["MH-12-GR-3610", "pune-lonavala", 0, 0.23, 58, "Sana Khan", 6.5],
-  ["MH-12-FT-9002", "pune-lonavala", 1, 0.72, 62, "Vikram Joshi", 19.2],
-  ["MH-15-CK-5418", "pune-nashik", 0, 0.31, 69, "Anita Patil", 21.7],
-  ["MH-15-DL-6083", "pune-nashik", 1, 0.78, 61, "Rahul More", 10.9],
-  ["MH-15-NS-3174", "nashik-sinnar", 0, 0.42, 46, "Irfan Shaikh", 7.3],
-  ["MH-15-QM-7740", "nashik-sinnar", 1, 0.82, 55, "Neha Kulkarni", 15.5],
-];
+const INITIAL_ROUTE_PROGRESS = [0, 0, 0.25, 0.5, 0.75];
 
 const tileImages = new Map();
 let mapHasLoadedTile = false;
@@ -108,11 +95,16 @@ const state = {
   selectedTruckId: null,
   routesLoading: false,
   simulationRunning: true,
-  simulationSpeed: 60,
+  simulationSpeed: 1,
   simulationSeconds: 8 * 60 * 60,
   distanceTravelledM: 0,
   lastFrameAt: 0,
   lastPanelRefreshAt: 0,
+  simulationConfig: null,
+  telemetryDirty: false,
+  telemetryInFlight: false,
+  lastTelemetryAttemptAt: 0,
+  telemetryError: null,
 };
 
 let renderQueued = false;
@@ -175,6 +167,8 @@ function validBackendPoint(value) {
 
 function truckStatusLabel(truck) {
   if (truck.status === "MOVING") return "On trip";
+  if (truck.status === "ARRIVED") return "At destination";
+  if (truck.status === "STOPPED") return "Stopped";
   if (truck.status === "SCHEDULED") return "Scheduled";
   if (truck.status === "MAINTENANCE") return "Maintenance";
   if (truck.status === "DELAYED") return "Stopped";
@@ -182,7 +176,7 @@ function truckStatusLabel(truck) {
 }
 
 function truckStatusClass(truck) {
-  if (truck.status === "DELAYED") return "delayed";
+  if (["DELAYED", "ARRIVED", "STOPPED"].includes(truck.status)) return "delayed";
   if (truck.status === "SCHEDULED" || truck.status === "MAINTENANCE") return "scheduled";
   if (truck.status === "AVAILABLE") return "available";
   return "moving";
@@ -252,40 +246,81 @@ async function fetchLiveRoute(plan) {
   }
 }
 
-function createFleet(routes) {
+function createFleet(routes, config) {
   const byId = new Map(routes.map((route) => [route.id, route]));
-  return FLEET_ASSIGNMENTS.flatMap(([id, routeId, direction, progress, speedKph, driver, loadTons], index) => {
-    const route = byId.get(routeId);
-    if (!route?.coordinates?.length) return [];
-    const forwardMetrics = pathMetrics(route.coordinates);
-    const coordinates = direction ? [...route.coordinates].reverse() : [...route.coordinates];
-    const metrics = direction
-      ? pathMetrics(coordinates)
-      : forwardMetrics;
-    if (metrics.distanceM < 100) return [];
-    const [fromLabel, toLabel] = route.name.split(" → ");
-    return [{
+  const route = byId.get(config?.route_id);
+  if (!route?.coordinates?.length) return [];
+  const metrics = pathMetrics(route.coordinates);
+  if (metrics.distanceM < 100) return [];
+  const configuredIds = Array.isArray(config?.vehicle_ids) ? config.vehicle_ids : [];
+  return INITIAL_ROUTE_PROGRESS.map((progress, index) => {
+    const id = configuredIds[index] || `LOCAL-VEHICLE-${String(index + 1).padStart(2, "0")}`;
+    return {
       id,
-      routeId,
-      routeName: direction ? `${toLabel} → ${fromLabel}` : route.name,
-      forwardName: route.name,
-      reverseName: `${toLabel} → ${fromLabel}`,
+      label: configuredIds[index] || `Simulation vehicle ${index + 1}`,
+      vehicleId: configuredIds[index] || null,
+      routeId: route.id,
+      routeName: route.name,
       homeCityId: route.cityId,
       coordinates: metrics.coordinates,
       cumulative: metrics.cumulative,
       distanceM: metrics.distanceM,
       progressM: metrics.distanceM * progress,
-      speedKph,
-      driver,
-      loadTons,
-      fuelPercent: 62 + ((index * 13) % 35),
+      speedKph: Math.max(1, (config?.speed_kph || 42) + (index - 2) * 2),
+      driver: "Simulation",
+      loadTons: 0,
+      fuelPercent: 100,
       distanceDrivenM: 0,
-      cycle: 0,
-      direction,
-      delayedRemaining: index === 3 || index === 8 ? 105 : 0,
-      status: index === 3 || index === 8 ? "DELAYED" : "MOVING",
-    }];
+      status: "MOVING",
+    };
   });
+}
+
+async function publishTelemetrySnapshot(force = false) {
+  const config = state.simulationConfig;
+  if (!config?.publish_enabled || BACKEND_MAP_MODE || !state.trucks.length || state.telemetryInFlight) return;
+  const now = Date.now();
+  const intervalMs = Math.max(250, Number(config.publish_interval_seconds) * 1000);
+  if (!force && (!state.telemetryDirty || now - state.lastTelemetryAttemptAt < intervalMs)) return;
+
+  state.lastTelemetryAttemptAt = now;
+  state.telemetryDirty = false;
+  state.telemetryInFlight = true;
+  const events = state.trucks.map((truck) => {
+    const position = truckPosition(truck);
+    const moving = state.simulationRunning && truck.status !== "ARRIVED";
+    return {
+      schema_version: 1,
+      event_type: "vehicle.telemetry",
+      vehicle_id: truck.vehicleId,
+      location: { lat: position.lat, lon: position.lng },
+      status: "ON_TRIP",
+      moving,
+      speed_kph: moving ? Number((truck.speedKph * state.simulationSpeed).toFixed(2)) : 0,
+    };
+  });
+
+  try {
+    const response = await fetch("/api/telemetry", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ events }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || `Telemetry publish failed (${response.status}).`);
+    state.telemetryError = null;
+    $("fleet-live-status").textContent = "KAFKA LIVE";
+    $("fleet-live-status").className = "badge badge-live";
+  } catch (error) {
+    state.telemetryDirty = true;
+    const message = error instanceof Error ? error.message : "Unknown Kafka publish error.";
+    if (message !== state.telemetryError) showStatus(`Kafka publish failed: ${message}`, "error");
+    state.telemetryError = message;
+    $("fleet-live-status").textContent = "KAFKA ERROR";
+    $("fleet-live-status").className = "badge badge-synthetic";
+  } finally {
+    state.telemetryInFlight = false;
+  }
 }
 
 function applyBackendFleet(payload) {
@@ -381,14 +416,15 @@ function applyBackendFleet(payload) {
       : backendPosition ? [[backendPosition.lng, backendPosition.lat], [backendPosition.lng, backendPosition.lat]] : [];
     const metrics = pathMetrics(coordinates);
     const vehicleStatus = String(vehicle.status || "").toUpperCase();
+    const telemetryStopped = vehicle.telemetry?.moving === false;
     const status = route?.tripStatus === "ONGOING"
-      ? "MOVING"
+      ? (telemetryStopped ? "STOPPED" : "MOVING")
       : route?.tripStatus === "DRAFT"
         ? "SCHEDULED"
         : vehicleStatus === "MAINTENANCE"
           ? "MAINTENANCE"
           : vehicleStatus === "ON_DELIVERY" || vehicleStatus === "ON_TRIP"
-            ? "MOVING"
+            ? (telemetryStopped ? "STOPPED" : "MOVING")
             : "AVAILABLE";
     const nearbyNode = backendPosition ? nearestGraphNode(backendPosition) : null;
     return {
@@ -459,41 +495,66 @@ async function loadLiveFleet() {
   state.trucks = [];
   setMapStatus("LOADING MAP", "live");
   $("fleet-live-status").textContent = "ROUTING";
-  $("fleet-subtitle").textContent = "Loading real road geometry from OpenStreetMap routing";
-  for (let index = 0; index < LIVE_ROUTE_PLANS.length; index++) {
-    const plan = LIVE_ROUTE_PLANS[index];
-    $("fleet-subtitle").textContent = `Mapping ${index + 1} of ${LIVE_ROUTE_PLANS.length}: ${plan.name}`;
+  $("fleet-subtitle").textContent = "Loading the configured source-to-destination route";
+  try {
+    const configResponse = await fetch("/api/simulation/config");
+    const config = await configResponse.json();
+    if (!configResponse.ok) throw new Error(config.error || `Simulation config failed (${configResponse.status}).`);
+    state.simulationConfig = config;
+    const plan = LIVE_ROUTE_PLANS.find((item) => item.id === config.route_id);
+    if (!plan) throw new Error(`Unknown SIMULATION_ROUTE_ID: ${config.route_id}`);
+
+    $("fleet-subtitle").textContent = `Mapping route: ${plan.name}`;
+    let route;
     try {
-      state.liveRoutes.push(await fetchLiveRoute(plan));
+      route = await fetchLiveRoute(plan);
     } catch (error) {
       console.warn(`Could not fetch live route ${plan.id}:`, error);
-      const fallback = fallbackRoute(plan);
-      if (fallback) state.liveRoutes.push(fallback);
+      route = fallbackRoute(plan);
     }
+    if (!route) throw new Error(`No route is available for ${plan.name}.`);
+
+    state.liveRoutes = [route];
+    state.trucks = createFleet(state.liveRoutes, config);
+    if (state.trucks.length !== 5) throw new Error("The configured route did not produce five vehicle paths.");
+    state.routesLoading = false;
+    state.selectedTruckId = state.trucks[0]?.id ?? null;
+    const hasLiveRoute = route.source === "OpenStreetMap / OSRM";
+    $("fleet-live-status").textContent = config.publish_enabled ? "KAFKA PRODUCER" : "LOCAL ONLY";
+    $("fleet-live-status").className = `badge ${config.publish_enabled ? "badge-live" : "badge-synthetic"}`;
+    $("fleet-subtitle").textContent = `5 vehicles · ${plan.name} · ${hasLiveRoute ? "OSRM road route" : "local graph route"}`;
+    if (state.liveRoutes.length) fitBounds(boundsForFilter(), 0.12);
+    refreshFleetPanel();
+    requestRender();
+    state.telemetryDirty = true;
+    void publishTelemetrySnapshot(true);
+    if (!config.publish_enabled) {
+      showStatus(`Local simulation only. ${config.publish_message || "Kafka is not configured."}`, "info");
+    } else if (!hasLiveRoute) {
+      showStatus("OSRM was unavailable; vehicles are following the fixed local graph route.", "info");
+    } else {
+      showStatus("Five vehicles loaded on the fixed road route; Kafka publishing is enabled.", "success");
+    }
+  } catch (error) {
+    state.routesLoading = false;
+    $("fleet-live-status").textContent = "SIMULATION ERROR";
+    $("fleet-live-status").className = "badge badge-synthetic";
+    $("fleet-subtitle").textContent = error instanceof Error ? error.message : "Simulation setup failed.";
+    showStatus($("fleet-subtitle").textContent, "error");
+    refreshFleetPanel();
     requestRender();
   }
-  state.trucks = createFleet(state.liveRoutes);
-  state.routesLoading = false;
-  state.selectedTruckId = state.trucks[0]?.id ?? null;
-  const liveCount = state.liveRoutes.filter((route) => route.source === "OpenStreetMap / OSRM").length;
-  const fallbackCount = state.liveRoutes.length - liveCount;
-  $("fleet-live-status").textContent = liveCount ? (fallbackCount ? "PARTIAL LIVE" : "LIVE ROUTES") : "SIM FALLBACK";
-  $("fleet-live-status").className = `badge ${liveCount ? "badge-live" : "badge-synthetic"}`;
-  $("fleet-subtitle").textContent = `${state.trucks.length} simulated trucks · ${liveCount} live road routes${fallbackCount ? ` · ${fallbackCount} local fallback` : ""}`;
-  if (state.liveRoutes.length) fitBounds(boundsForFilter(), 0.12);
-  refreshFleetPanel();
-  requestRender();
-  if (fallbackCount) showStatus(`${fallbackCount} route(s) are using the local graph because live routing was unavailable.`, "info");
-  else showStatus("Live road routes loaded. Trucks are moving on the simulation clock.", "success");
 }
 
 function resetFleet() {
   state.simulationSeconds = 8 * 60 * 60;
   state.distanceTravelledM = 0;
-  state.trucks = createFleet(state.liveRoutes);
+  state.trucks = createFleet(state.liveRoutes, state.simulationConfig);
   state.selectedTruckId = state.trucks[0]?.id ?? null;
+  state.telemetryDirty = true;
   refreshFleetPanel();
   requestRender();
+  void publishTelemetrySnapshot(true);
   showStatus("Fleet simulation reset to its starting positions.", "success");
 }
 
@@ -866,7 +927,7 @@ function drawTruckMarker(truck, p) {
   const position = truckPosition(truck);
   if (!position) return;
   const screen = p.toScreen(position.lat, position.lng);
-  const color = truck.status === "DELAYED" || truck.status === "SCHEDULED"
+  const color = truck.status === "DELAYED" || truck.status === "SCHEDULED" || truck.status === "ARRIVED" || truck.status === "STOPPED"
     ? "#f59e0b"
     : truck.status === "MAINTENANCE" || truck.status === "AVAILABLE"
       ? "#64748b"
@@ -1434,10 +1495,10 @@ function refreshFleetPanel() {
     ? state.trucks
     : state.trucks.filter((truck) => truck.homeCityId === state.cityFilter);
   const moving = visibleTrucks.filter((truck) => truck.status === "MOVING").length;
-  const delayed = visibleTrucks.filter((truck) => truck.status === "DELAYED").length;
+  const arrived = visibleTrucks.filter((truck) => truck.status === "ARRIVED").length;
   $("sim-stat-total").textContent = String(visibleTrucks.length);
   $("sim-stat-moving").textContent = String(moving);
-  $("sim-stat-delayed").textContent = String(delayed);
+  $("sim-stat-delayed").textContent = String(arrived);
   $("sim-stat-distance").textContent = `${(state.distanceTravelledM / 1000).toFixed(1)} km`;
   $("fleet-count").textContent = `${visibleTrucks.length} trucks`;
   $("simulation-clock").textContent = new Date(state.simulationSeconds * 1000).toISOString().slice(11, 16);
@@ -1454,9 +1515,9 @@ function refreshFleetPanel() {
       const selected = truck.id === state.selectedTruckId;
       return `
         <button class="fleet-row ${selected ? "selected" : ""}" type="button" data-truck-id="${truck.id}">
-          <span class="fleet-row-status ${truck.status === "DELAYED" ? "delayed" : "moving"}"></span>
-          <span class="fleet-row-main"><strong>${truck.id}</strong><small>${truck.routeName} · ${truck.driver}</small><span class="fleet-progress"><i style="width:${progress}%"></i></span></span>
-          <span class="fleet-row-meta"><b>${truck.status === "DELAYED" ? "Stopped" : `${truck.speedKph} km/h`}</b><small>${progress}%</small></span>
+          <span class="fleet-row-status ${truckStatusClass(truck)}"></span>
+          <span class="fleet-row-main"><strong>${escapeHtml(truck.label || truck.id)}</strong><small>${escapeHtml(truck.routeName)} · ${escapeHtml(truck.driver)}</small><span class="fleet-progress"><i style="width:${progress}%"></i></span></span>
+          <span class="fleet-row-meta"><b>${truck.status === "ARRIVED" ? "Arrived" : `${(truck.speedKph * state.simulationSpeed).toFixed(1)} km/h`}</b><small>${progress}%</small></span>
         </button>`;
     }).join("");
   }
@@ -1470,9 +1531,9 @@ function refreshFleetPanel() {
     const remainingSeconds = selectedTruck.speedKph > 0 ? (remainingKm / selectedTruck.speedKph) * 3600 : 0;
     const progress = Math.round((selectedTruck.progressM / selectedTruck.distanceM) * 100);
     $("selected-truck").innerHTML = `
-      <div class="selected-truck-heading"><span class="fleet-row-status ${selectedTruck.status === "DELAYED" ? "delayed" : "moving"}"></span><strong>${selectedTruck.id}</strong><span class="status-chip ${selectedTruck.status === "DELAYED" ? "delayed" : "moving"}">${selectedTruck.status}</span></div>
+      <div class="selected-truck-heading"><span class="fleet-row-status ${truckStatusClass(selectedTruck)}"></span><strong>${escapeHtml(selectedTruck.label || selectedTruck.id)}</strong><span class="status-chip ${truckStatusClass(selectedTruck)}">${truckStatusLabel(selectedTruck)}</span></div>
       <div class="selected-truck-route"><span>Current trip</span><strong>${selectedTruck.routeName}</strong><small>${selectedTruck.driver} · ${selectedTruck.loadTons.toFixed(1)} t cargo</small></div>
-      <div class="selected-truck-stats"><div><span>Speed</span><strong>${selectedTruck.status === "DELAYED" ? "0" : selectedTruck.speedKph} km/h</strong></div><div><span>Remaining</span><strong>${formatKm(remainingKm)}</strong></div><div><span>ETA</span><strong>${formatDuration(remainingSeconds)}</strong></div><div><span>Fuel</span><strong>${selectedTruck.fuelPercent.toFixed(0)}%</strong></div></div>
+      <div class="selected-truck-stats"><div><span>Speed</span><strong>${selectedTruck.status === "ARRIVED" ? "0" : (selectedTruck.speedKph * state.simulationSpeed).toFixed(1)} km/h</strong></div><div><span>Remaining</span><strong>${formatKm(remainingKm)}</strong></div><div><span>ETA</span><strong>${formatDuration(remainingSeconds / state.simulationSpeed)}</strong></div><div><span>Fuel</span><strong>${selectedTruck.fuelPercent.toFixed(0)}%</strong></div></div>
       <div class="selected-truck-location"><span>Simulated GPS</span><code>${position.lat.toFixed(5)}, ${position.lng.toFixed(5)}</code></div>
       <div class="selected-truck-progress"><i style="width:${progress}%"></i></div>`;
   }
@@ -1571,31 +1632,23 @@ function advanceSimulation(timestamp) {
   if (state.simulationRunning && elapsed > 0) {
     const simulatedSeconds = elapsed * state.simulationSpeed;
     state.simulationSeconds += simulatedSeconds;
+    let moved = false;
     for (const truck of state.trucks) {
-      if (truck.delayedRemaining > 0) {
-        truck.delayedRemaining = Math.max(0, truck.delayedRemaining - simulatedSeconds);
-        truck.status = truck.delayedRemaining > 0 ? "DELAYED" : "MOVING";
-        continue;
-      }
-      truck.status = "MOVING";
+      if (truck.status === "ARRIVED") continue;
       const traveled = (truck.speedKph / 3.6) * simulatedSeconds;
-      truck.progressM += traveled;
-      truck.distanceDrivenM += traveled;
-      state.distanceTravelledM += traveled;
-      truck.fuelPercent = Math.max(8, truck.fuelPercent - (traveled / 1000) * 0.035);
-      if (truck.progressM >= truck.distanceM) {
-        truck.progressM = 0;
-        truck.cycle++;
-        truck.direction = !truck.direction;
-        truck.coordinates.reverse();
-        const metrics = pathMetrics(truck.coordinates);
-        truck.cumulative = metrics.cumulative;
-        truck.distanceM = metrics.distanceM;
-        truck.routeName = truck.direction ? truck.reverseName : truck.forwardName;
-        truck.delayedRemaining = 25 + (truck.cycle % 4) * 10;
-      }
+      const previousProgressM = truck.progressM;
+      truck.progressM = Math.min(truck.distanceM, truck.progressM + traveled);
+      const actualTravelM = truck.progressM - previousProgressM;
+      if (actualTravelM <= 0) continue;
+      truck.status = truck.progressM >= truck.distanceM ? "ARRIVED" : "MOVING";
+      truck.distanceDrivenM += actualTravelM;
+      state.distanceTravelledM += actualTravelM;
+      truck.fuelPercent = Math.max(8, truck.fuelPercent - (actualTravelM / 1000) * 0.035);
+      moved = true;
     }
+    if (moved) state.telemetryDirty = true;
   }
+  void publishTelemetrySnapshot(false);
   if (timestamp - state.lastPanelRefreshAt > 500) {
     state.lastPanelRefreshAt = timestamp;
     refreshFleetPanel();
@@ -2253,12 +2306,14 @@ function bindEvents() {
 
   $("simulation-toggle").addEventListener("click", () => {
     state.simulationRunning = !state.simulationRunning;
+    state.telemetryDirty = true;
     refreshFleetPanel();
     requestRender();
   });
   $("simulation-reset").addEventListener("click", resetFleet);
   $("simulation-speed").addEventListener("change", (event) => {
-    state.simulationSpeed = Number(event.target.value) || 60;
+    state.simulationSpeed = Number(event.target.value) || 1;
+    state.telemetryDirty = true;
     refreshFleetPanel();
   });
   $("fleet-list").addEventListener("click", (event) => {
@@ -2451,7 +2506,7 @@ function init() {
     if (panelTitles[1]) panelTitles[1].textContent = "Selected vehicle";
     if (panelTitles[2]) panelTitles[2].textContent = "Fleet activity";
     const legend = document.querySelector(".legend");
-    if (legend) legend.innerHTML = '<span><i class="truck-dot truck-moving"></i>On trip</span><span><i class="truck-dot truck-delayed"></i>Scheduled</span><span><i class="line line-live-route"></i>Road route when ORS is available</span>';
+    if (legend) legend.innerHTML = '<span><i class="truck-dot truck-moving"></i>On trip</span><span><i class="truck-dot truck-delayed"></i>Stopped</span><span><i class="line line-live-route"></i>Road route when ORS is available</span>';
     window.addEventListener("message", receiveBackendFleet);
     state.backendControlled = true;
     state.simulationRunning = false;

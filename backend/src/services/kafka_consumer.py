@@ -189,21 +189,43 @@ def handle_vehicle_telemetry(record: KafkaRecord) -> None:
     if payload.get("event_type") != "vehicle.telemetry":
         _metadata_handler(record)
         return
+    if type(payload.get("schema_version")) is not int or payload["schema_version"] != 1:
+        raise ValueError("vehicle.telemetry schema_version must be 1")
     vehicle_id = str(payload.get("vehicle_id") or "")
     vehicle = Vehicle.objects(vehicle_id=vehicle_id).first()
     if vehicle is None:
         log.warning("ignoring telemetry for unknown vehicle_id=%s", vehicle_id)
         return
-    location = payload.get("location") or {}
-    lat, lon = location.get("lat", payload.get("latitude")), location.get("lon", payload.get("longitude"))
+    location = payload.get("location")
+    if not isinstance(location, dict):
+        raise ValueError("location must contain lat and lon")
+    lat, lon = location.get("lat"), location.get("lon")
     if isinstance(lat, bool) or isinstance(lon, bool):
         raise ValueError("latitude and longitude must be numeric")
     lat, lon = float(lat), float(lon)
     if not (math.isfinite(lat) and math.isfinite(lon) and -90 <= lat <= 90 and -180 <= lon <= 180):
         raise ValueError("latitude/longitude are outside WGS84 bounds")
     status = str(payload.get("status") or "").upper()
-    if status and status not in {"AVAILABLE", "ON_TRIP", "ON_DELIVERY", "MAINTENANCE"}:
+    if status not in {"AVAILABLE", "ON_TRIP", "ON_DELIVERY", "MAINTENANCE"}:
         raise ValueError("status must be AVAILABLE, ON_TRIP, ON_DELIVERY, or MAINTENANCE")
+    if "moving" not in payload or not isinstance(payload["moving"], bool):
+        raise ValueError("moving must be a boolean")
+    speed = payload.get("speed_kph")
+    if speed is None or (
+        isinstance(speed, bool)
+        or not isinstance(speed, (int, float))
+        or not math.isfinite(speed)
+        or speed < 0
+    ):
+        raise ValueError("speed_kph must be a finite non-negative number")
+    energy = payload.get("energy_percentage")
+    if energy is not None and (
+        isinstance(energy, bool)
+        or not isinstance(energy, (int, float))
+        or not math.isfinite(energy)
+        or not 0 <= energy <= 100
+    ):
+        raise ValueError("energy_percentage must be a finite number from 0 to 100")
     vehicle.location = [lon, lat]
     if status:
         vehicle.status = status
@@ -214,10 +236,10 @@ def handle_vehicle_telemetry(record: KafkaRecord) -> None:
     telemetry = VehicleTelemetry.objects(vehicle_id=vehicle_id).first() or VehicleTelemetry(vehicle_id=vehicle_id)
     telemetry.latitude, telemetry.longitude = lat, lon
     telemetry.driver_id = str(payload.get("driver_id") or telemetry.driver_id or "") or None
-    telemetry.speed_kph = float(payload["speed_kph"]) if payload.get("speed_kph") is not None else telemetry.speed_kph
-    telemetry.moving = bool(payload["moving"]) if "moving" in payload else telemetry.moving
+    telemetry.speed_kph = float(speed) if speed is not None else telemetry.speed_kph
+    telemetry.moving = payload["moving"] if "moving" in payload else telemetry.moving
     telemetry.vehicle_status = status or vehicle.status
-    telemetry.energy_percentage = float(payload["energy_percentage"]) if payload.get("energy_percentage") is not None else telemetry.energy_percentage
+    telemetry.energy_percentage = float(energy) if energy is not None else telemetry.energy_percentage
     telemetry.save()
     trip_status = str(payload.get("trip_status") or "").upper()
     if payload.get("trip_id") and trip_status in {"ACTIVE", "COMPLETED"}:

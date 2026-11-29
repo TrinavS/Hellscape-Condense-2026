@@ -11,8 +11,8 @@ Wayfinder is a fleet operations dashboard with a Flask/MongoDB backend, a C++17 
 - Request lifecycle tracking: `RECEIVED`, `PLANNED`, `ASSIGNED`, `ACTIVE`, `COMPLETED`, and `BLOCKED`, including reasons such as `NO_DRIVER`.
 - Place-name trip entry. The backend resolves pickup and drop-off names with OpenRouteService (ORS), then uses the resulting coordinates for assignment and route calculation.
 - ORS road geometry, route distance and estimated duration, plus reverse-geocoded place labels when configured.
-- Kafka consumption of vehicle GPS/status events and dispatch requests. Vehicle telemetry updates backend locations and is forwarded to the map viewer.
-- Telemetry uses versioned JSON events with WGS84 `{ "lat", "lon" }` coordinates; see [backend/TELEMETRY_FORMAT.md](backend/TELEMETRY_FORMAT.md). The backend consumes Kafka; the simulation does not yet publish Kafka messages.
+- Kafka production by the deterministic five-vehicle simulation and Kafka consumption of vehicle GPS/status events and dispatch requests. Telemetry updates backend locations and appears on the live map.
+- Telemetry uses versioned JSON events with WGS84 `{ "lat", "lon" }` coordinates; see [backend/TELEMETRY_FORMAT.md](backend/TELEMETRY_FORMAT.md). The simulation publishes to Kafka; the backend consumes the configured topic.
 - Control center for active work, upcoming assignments, blocked requests, and fleet alerts; operators can retry blocked requests, start/complete trips, or use manual assignment.
 - Maintenance scheduling and status updates. Vehicles under active maintenance are excluded from dispatch.
 - Fleet map viewer using the generated regional network as its backdrop and backend-supplied vehicle positions and saved routes.
@@ -51,7 +51,7 @@ Automatic request batching defaults to two seconds. Set `DISPATCH_BATCH_WINDOW_S
 
 ### Kafka
 
-Configure the consumer with `KAFKA_BOOTSTRAP_SERVERS` and comma-separated `KAFKA_TOPICS`. Optional settings include `KAFKA_GROUP_ID`, `KAFKA_AUTO_OFFSET_RESET`, and SASL/SSL variables described in `backend/src/services/kafka_consumer.py`. Leave `KAFKA_MESSAGE_HANDLER` unset to use the built-in fleet event handler. Unknown/non-JSON records are logged and ignored; invalid recognized events are not silently applied.
+Configure the producer and consumer with `KAFKA_BOOTSTRAP_SERVERS`. Set `SIMULATION_KAFKA_TOPIC` for the producer and include the same topic in the backend's comma-separated `KAFKA_TOPICS`. Set `SIMULATION_VEHICLE_IDS` to five existing backend UUIDs reserved for simulation. Optional settings include `KAFKA_GROUP_ID`, `KAFKA_AUTO_OFFSET_RESET`, and SASL/SSL variables described in `backend/src/services/kafka_consumer.py`. Leave `KAFKA_MESSAGE_HANDLER` unset to use the built-in fleet event handler. Unknown/non-JSON records are logged and ignored; invalid recognized events are not silently applied.
 
 Supported event types are:
 
@@ -100,7 +100,7 @@ From the repository root:
 python -m simulation
 ```
 
-The viewer listens on port `6060`. The dashboard embeds it and sends the authenticated backend fleet snapshot to the map using a window message. The map displays registered vehicle positions, telemetry movement/speed when available, and saved trip road geometry. Without saved ORS geometry it falls back to the planned stop path. The fixed five-vehicle scenario and simulation Kafka producer are pending approval and are not implemented yet.
+The viewer listens on port `6060`. In standalone mode, it simulates five vehicles on one fixed route and publishes a vehicle telemetry snapshot to Kafka once per configured interval. Two vehicles start at the source and three start at fixed points along the route; all stop at the destination. In backend map mode, the dashboard continues to send its authenticated fleet snapshot to the map using a window message. The map displays registered vehicle positions, telemetry movement/speed, and saved trip road geometry.
 
 ## Build the C++ engine
 

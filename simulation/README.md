@@ -1,10 +1,10 @@
 # Wayfinder Fleet Simulation
 
 A standalone fleet simulation for **Mumbai, Pune and Nashik**. The main view
-loads visible map tiles from OpenStreetMap and real road geometry from OSRM,
-then simulates twelve trucks moving along those road paths. Speed, position,
-fuel level, trip progress, delays and travelled distance update on an adjustable
-simulation clock.
+loads visible map tiles from OpenStreetMap and one configured road route from
+OSRM, then moves five vehicles toward the destination. Two begin at the source
+and three begin at fixed points along the route. Vehicles never reverse or
+detour. The simulation publishes their locations to Kafka when configured.
 
 The simulation also retains a synthetic WGS84 road graph and WYFN binary export
 for the local C++ routing engine. The generated graph is available under the
@@ -46,17 +46,47 @@ data, an ADMIN or MANAGER can add a vehicle or plan a trip from the map; trip
 assignment and driver selection remain handled by the backend dispatch API.
 Other roles can view the map.
 
-The backend currently stores a vehicle's registered location and planned trip
-stops, not live GPS telemetry or a road-by-road route geometry. The map does
-not simulate vehicle movement in backend mode.
+Kafka telemetry updates each registered vehicle's latest location and movement
+status in the backend. The dashboard map refreshes that data every five seconds.
+Backend mode remains a viewer for saved backend locations and trips; the
+standalone simulation page is the Kafka producer. Route geometry remains part
+of saved trip data and is not written by telemetry events.
 
 ## Fleet simulation controls
 
 - View a real OpenStreetMap basemap with visible attribution.
-- Load six road routes through the simulation's same-origin `/api/routing/live-route` endpoint. That endpoint calls the public OSRM demo and caches repeated lookups.
-- Watch twelve simulated trucks move along the returned route geometry. Trucks reverse direction at trip completion, and a few cycle through brief simulated delays.
+- Load the configured road route through the simulation's same-origin `/api/routing/live-route` endpoint. That endpoint calls the public OSRM demo and caches repeated lookups.
+- Watch five vehicles move in one direction along the same route. Two start at the source; three start at 25%, 50%, and 75% route progress. All stop at the destination.
 - Pause or resume the simulation, reset the fleet, and choose 1×, 2× or 4× simulation time.
-- Filter the fleet by Mumbai, Pune or Nashik, inspect each truck's position, speed, ETA, cargo, fuel and trip progress, and toggle truck, route and synthetic graph layers.
+- Inspect each vehicle's position, speed, ETA, fuel and trip progress, and toggle vehicle, route and synthetic graph layers.
+
+## Kafka producer setup
+
+Set these values in the root `.env` file before starting the simulation:
+
+```dotenv
+KAFKA_BOOTSTRAP_SERVERS=localhost:9092
+KAFKA_TOPICS=vehicle.telemetry
+SIMULATION_KAFKA_TOPIC=vehicle.telemetry
+SIMULATION_VEHICLE_IDS=<uuid-1>,<uuid-2>,<uuid-3>,<uuid-4>,<uuid-5>
+SIMULATION_ROUTE_ID=mumbai-thane
+SIMULATION_SPEED_KPH=42
+SIMULATION_TELEMETRY_INTERVAL_SECONDS=1
+```
+
+The five IDs must already exist in the backend and should be dedicated test
+vehicles. `SIMULATION_ROUTE_ID` accepts one of `mumbai-thane`, `navi-panvel`,
+`mumbai-pune`, `pune-lonavala`, `pune-nashik`, or `nashik-sinnar`; it defaults
+to `mumbai-thane`. The backend consumer must subscribe to the producer topic
+through `KAFKA_TOPICS`. Optional SASL/SSL variables are shared with the backend
+consumer. The simulation loads `.env` on startup and shows **LOCAL ONLY** when
+Kafka settings or the five UUIDs are missing. See
+[`backend/TELEMETRY_FORMAT.md`](../backend/TELEMETRY_FORMAT.md) for the event
+contract. `SIMULATION_SPEED_KPH` sets the baseline speed; the five vehicles
+use fixed offsets of −4, −2, 0, +2, and +4 km/h so the two vehicles at the
+source separate as they move. The browser posts snapshots to
+`POST /api/telemetry`; the Flask service publishes each event separately to
+Kafka, keyed by its vehicle UUID. Kafka credentials remain server-side.
 
 ## Network graph tools
 
