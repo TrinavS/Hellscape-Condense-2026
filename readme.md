@@ -128,4 +128,7 @@ Native checks and the optional benchmark can be run with `ctest --test-dir backe
 
 ## License
 
-No license is currently specified. Add a license file before redistributing this project under open-source terms.
+This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
+
+
+
