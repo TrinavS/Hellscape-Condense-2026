@@ -143,13 +143,15 @@ export async function backendRequest<T>(path: string, init: RequestInit = {}): P
     throw new Error("Could not reach the Flask backend. Check that it is running on port 6050.");
   }
 
-  const payload = await response.json().catch(() => ({})) as { status?: string; message?: string };
+  const payload = await response.json().catch(() => ({})) as { status?: string; message?: string; unassigned?: { request_id?: string; reason?: string }[] };
   if (response.status === 401 && session?.accessToken) {
     clearAuthSession();
     window.dispatchEvent(new CustomEvent("wayfinder:auth-expired"));
   }
   if (!response.ok || (payload.status && payload.status !== "success")) {
-    throw new Error(payload.message || payload.status || `Backend request failed (${response.status}).`);
+    const reasons = payload.unassigned?.map(item => item.reason).filter((reason): reason is string => Boolean(reason));
+    const detail = reasons?.length ? ` (${[...new Set(reasons)].join(", ")})` : "";
+    throw new Error(`${payload.message || payload.status || `Backend request failed (${response.status}).`}${detail}`);
   }
   return payload as T;
 }
