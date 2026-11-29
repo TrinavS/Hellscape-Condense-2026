@@ -29,6 +29,38 @@ app.register_blueprint(auth_bp) # /api/auth
 app.register_blueprint(dashboard_bp) # /api/dashboard
 app.register_blueprint(costing_bp) # /api/costing
 
+if (
+    __name__ == "__main__"
+    and os.environ.get("WERKZEUG_RUN_MAIN") == "true"
+    and os.getenv("KAFKA_BOOTSTRAP_SERVERS")
+    and os.getenv("KAFKA_TOPICS")
+):
+    import atexit
+    import threading
+
+    from .src.services.kafka_consumer import ConsumerSettings, _load_handler, _stop, run_consumer
+
+    def _start_backend_kafka_consumer():
+        try:
+            settings = ConsumerSettings.from_env()
+            handler = _load_handler(os.getenv("KAFKA_MESSAGE_HANDLER"))
+            run_consumer(settings, handler)
+        except Exception:
+            app.logger.exception("Kafka consumer stopped unexpectedly")
+
+    _kafka_consumer_thread = threading.Thread(
+        target=_start_backend_kafka_consumer,
+        name="backend-kafka-consumer",
+        daemon=True,
+    )
+    _kafka_consumer_thread.start()
+
+    def _stop_backend_kafka_consumer():
+        _stop.set()
+        _kafka_consumer_thread.join(timeout=5)
+
+    atexit.register(_stop_backend_kafka_consumer)
+
 if __name__ == "__main__":
     app.run(port=6050, debug=True)
 
