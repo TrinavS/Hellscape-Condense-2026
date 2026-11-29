@@ -8,6 +8,7 @@ from .src.routes.trips import trips_bp
 from .src.auth.auth import auth_bp
 from .src.routes.dashboard import dashboard_bp
 from .src.routes.costing import costing_bp
+from .src.routes.maintainance import maintenance_bp
 
 from datetime import timedelta
 import os
@@ -28,6 +29,8 @@ app.register_blueprint(trips_bp) # /api/trip
 app.register_blueprint(auth_bp) # /api/auth
 app.register_blueprint(dashboard_bp) # /api/dashboard
 app.register_blueprint(costing_bp) # /api/costing
+app.register_blueprint(maintenance_bp) # /api/maintainance
+
 
 if (
     __name__ == "__main__"
