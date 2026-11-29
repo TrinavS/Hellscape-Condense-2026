@@ -5,7 +5,7 @@ export type BackendVehicle = {
   status: string;
   fuel_type: string;
   required_license_type: string;
-  location?: { type?: string; coordinates?: [number, number] } | null;
+  location?: { lat: number; lon: number } | null;
 };
 
 export type BackendDriver = {
@@ -26,6 +26,7 @@ export type BackendTrip = {
   weight: number;
   pickup: { lat: number; lon: number };
   drop: { lat: number; lon: number };
+  stops?: { sequence: number; type: "PICKUP" | "DROPOFF"; lat: number; lon: number; cumulative_km: number }[];
   route_total_km: number;
   created_at?: string | null;
 };
@@ -47,7 +48,12 @@ export type AssignmentResponse = {
   reserved: boolean;
   trip_ids: string[];
   assignments: { request_id: string; vehicle_id: string; driver_id: string }[];
-  routes: { vehicle_id: string; driver_id: string; total_km: number }[];
+  routes: {
+    vehicle_id: string;
+    driver_id: string;
+    total_km: number;
+    stops: { request_id: string; type: "PICKUP" | "DROPOFF"; lat: number; lon: number; cumulative_km: number }[];
+  }[];
   unassigned: { request_id: string; reason: string }[];
 };
 
@@ -155,7 +161,7 @@ export async function getDrivers() {
 }
 
 export async function getTrips() {
-  const response = await backendRequest<{ trips: BackendTrip[] }>("api/trip/?limit=100");
+  const response = await backendRequest<{ trips: BackendTrip[] }>("api/trip/?limit=200");
   return response.trips ?? [];
 }
 

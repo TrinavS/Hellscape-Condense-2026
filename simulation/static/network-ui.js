@@ -36,6 +36,14 @@ const canvas = $("map");
 const ctx = canvas.getContext("2d");
 const shell = $("map-shell");
 const tileLayer = $("map-tiles");
+const BACKEND_MAP_MODE = new URLSearchParams(window.location.search).get("mode") === "backend";
+const EXPECTED_PARENT_ORIGIN = (() => {
+  try {
+    return document.referrer ? new URL(document.referrer).origin : null;
+  } catch {
+    return null;
+  }
+})();
 
 const LIVE_ROUTE_PLANS = [
   { id: "mumbai-thane", name: "Mumbai → Thane", cityId: 0, start: { lat: 19.076, lng: 72.8777 }, end: { lat: 19.2183, lng: 72.9781 } },
@@ -95,6 +103,8 @@ const state = {
   fitted: false,
   liveRoutes: [],
   trucks: [],
+  backendControlled: false,
+  backendDataReceived: false,
   selectedTruckId: null,
   routesLoading: false,
   simulationRunning: true,
@@ -142,6 +152,40 @@ function formatDuration(seconds) {
     return `${hours}h ${Math.round(minutes - hours * 60)}m`;
   }
   return `${Math.max(1, Math.round(minutes))} min`;
+}
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[character]);
+}
+
+function validBackendPoint(value) {
+  if (!value || typeof value !== "object") return null;
+  if (value.lat == null || (value.lon ?? value.lng) == null) return null;
+  const lat = Number(value.lat);
+  const lng = Number(value.lon ?? value.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+  return { lat, lng };
+}
+
+function truckStatusLabel(truck) {
+  if (truck.status === "MOVING") return "On trip";
+  if (truck.status === "SCHEDULED") return "Scheduled";
+  if (truck.status === "MAINTENANCE") return "Maintenance";
+  if (truck.status === "DELAYED") return "Stopped";
+  return "Available";
+}
+
+function truckStatusClass(truck) {
+  if (truck.status === "DELAYED") return "delayed";
+  if (truck.status === "SCHEDULED" || truck.status === "MAINTENANCE") return "scheduled";
+  if (truck.status === "AVAILABLE") return "available";
+  return "moving";
 }
 
 function pathMetrics(coordinates) {
@@ -244,6 +288,156 @@ function createFleet(routes) {
   });
 }
 
+function applyBackendFleet(payload) {
+  const vehicles = Array.isArray(payload?.vehicles) ? payload.vehicles.filter((vehicle) => vehicle && vehicle.vehicle_id) : [];
+  const drivers = Array.isArray(payload?.drivers) ? payload.drivers : [];
+  const trips = Array.isArray(payload?.trips) ? payload.trips : [];
+  const driverNames = new Map(drivers.map((driver) => [String(driver.driver_id), String(driver.name || "")]));
+  const tripsByVehicle = new Map();
+  for (const trip of trips) {
+    if (!["DRAFT", "ONGOING"].includes(String(trip.status || "").toUpperCase())) continue;
+    const vehicleId = String(trip.vehicle_id || "");
+    if (!vehicleId) continue;
+    const assignedTrips = tripsByVehicle.get(vehicleId) || [];
+    assignedTrips.push(trip);
+    tripsByVehicle.set(vehicleId, assignedTrips);
+  }
+
+  const routesByVehicleId = new Map();
+  const liveRoutes = Array.from(tripsByVehicle.entries()).flatMap(([vehicleId, vehicleTrips]) => {
+    const vehicle = vehicles.find((item) => String(item.vehicle_id) === vehicleId);
+    if (!vehicle) return [];
+    const preferredTrip = vehicleTrips.slice().sort((a, b) => {
+      const aActive = String(a.status).toUpperCase() === "ONGOING" ? 0 : 1;
+      const bActive = String(b.status).toUpperCase() === "ONGOING" ? 0 : 1;
+      return aActive - bActive;
+    })[0];
+    const sequencedStops = vehicleTrips.flatMap((trip) => Array.isArray(trip.stops)
+      ? trip.stops.map((stop) => ({ point: validBackendPoint(stop), cumulativeKm: Number(stop.cumulative_km) }))
+          .filter((stop) => stop.point && Number.isFinite(stop.cumulativeKm))
+      : []).sort((a, b) => a.cumulativeKm - b.cumulativeKm);
+    const registeredPosition = validBackendPoint(vehicle.location);
+    const fallbackStops = vehicleTrips.slice().reverse().flatMap((trip) => [
+      validBackendPoint(trip.pickup),
+      validBackendPoint(trip.drop),
+    ].filter(Boolean));
+    const orderedPoints = [
+      ...(registeredPosition ? [registeredPosition] : []),
+      ...(sequencedStops.length ? sequencedStops.map((stop) => stop.point) : fallbackStops),
+    ];
+    const routePoints = orderedPoints.filter((point, index) => index === 0
+      || Math.abs(point.lat - orderedPoints[index - 1].lat) > 0.000001
+      || Math.abs(point.lng - orderedPoints[index - 1].lng) > 0.000001);
+    if (routePoints.length < 2) return [];
+    const metrics = pathMetrics(routePoints.map((point) => [point.lng, point.lat]));
+    const start = routePoints[0];
+    const end = routePoints[routePoints.length - 1];
+    const status = vehicleTrips.some((trip) => String(trip.status).toUpperCase() === "ONGOING") ? "ONGOING" : "DRAFT";
+    const driverId = preferredTrip?.driver_id ? String(preferredTrip.driver_id) : null;
+    const totalKm = Math.max(0, ...vehicleTrips.map((trip) => Number(trip.route_total_km) || 0));
+    const loadTons = vehicleTrips.reduce((sum, trip) => sum + (Number(trip.weight) || 0) / 1000, 0);
+    const name = String(vehicle.vehicle_model || vehicleId) + " planned route: "
+      + start.lat.toFixed(3) + ", " + start.lng.toFixed(3) + " → "
+      + end.lat.toFixed(3) + ", " + end.lng.toFixed(3);
+    const route = {
+      id: vehicleId,
+      name,
+      cityId: nearestGraphNode(start)?.cityId ?? INTERCITY_CITY_ID,
+      source: "Backend planned stops",
+      coordinates: metrics.coordinates,
+      distance_m: totalKm > 0 ? totalKm * 1000 : metrics.distanceM,
+      duration_s: 0,
+      tripStatus: status,
+      vehicleId,
+      tripIds: vehicleTrips.map((trip) => String(trip.trip_id)),
+      driverId,
+      driverName: driverId ? driverNames.get(driverId) || driverId : "Not assigned",
+      loadTons,
+    };
+    routesByVehicleId.set(vehicleId, route);
+    return [route];
+  });
+
+  const trucks = vehicles.map((vehicle) => {
+    const id = String(vehicle.vehicle_id || "");
+    const route = routesByVehicleId.get(id) || null;
+    const registeredPosition = validBackendPoint(vehicle.location);
+    const routePosition = route?.coordinates?.length
+      ? { lat: route.coordinates[0][1], lng: route.coordinates[0][0] }
+      : null;
+    const backendPosition = registeredPosition || routePosition;
+    const coordinates = route?.coordinates?.length
+      ? route.coordinates
+      : backendPosition ? [[backendPosition.lng, backendPosition.lat], [backendPosition.lng, backendPosition.lat]] : [];
+    const metrics = pathMetrics(coordinates);
+    const vehicleStatus = String(vehicle.status || "").toUpperCase();
+    const status = route?.tripStatus === "ONGOING"
+      ? "MOVING"
+      : route?.tripStatus === "DRAFT"
+        ? "SCHEDULED"
+        : vehicleStatus === "MAINTENANCE"
+          ? "MAINTENANCE"
+          : vehicleStatus === "ON_DELIVERY" || vehicleStatus === "ON_TRIP"
+            ? "MOVING"
+            : "AVAILABLE";
+    const nearbyNode = backendPosition ? nearestGraphNode(backendPosition) : null;
+    return {
+      id,
+      label: String(vehicle.vehicle_model || id),
+      vehicleId: id,
+      routeId: route?.id || null,
+      routeName: route?.name || "No assigned trip",
+      homeCityId: nearbyNode?.cityId ?? INTERCITY_CITY_ID,
+      coordinates: metrics.coordinates,
+      cumulative: metrics.cumulative,
+      distanceM: route?.distance_m || metrics.distanceM,
+      progressM: 0,
+      speedKph: null,
+      driver: route?.driverName || "Not assigned",
+      loadTons: route?.loadTons || 0,
+      fuelPercent: null,
+      distanceDrivenM: 0,
+      cycle: 0,
+      direction: false,
+      delayedRemaining: 0,
+      status,
+      backendControlled: true,
+      backendPosition,
+      tripStatus: route?.tripStatus || null,
+    };
+  });
+  const firstSnapshot = !state.backendDataReceived;
+  state.backendDataReceived = true;
+  state.backendControlled = true;
+  state.routesLoading = false;
+  state.simulationRunning = false;
+  state.distanceTravelledM = 0;
+  state.liveRoutes = liveRoutes;
+  state.trucks = trucks;
+  if (!state.trucks.some((truck) => truck.id === state.selectedTruckId)) {
+    state.selectedTruckId = state.trucks[0]?.id ?? null;
+  }
+  $("fleet-live-status").textContent = "BACKEND FEED";
+  $("fleet-live-status").className = "badge badge-live";
+  $("fleet-subtitle").textContent = vehicles.length + " backend vehicles · " + liveRoutes.length + " saved vehicle routes";
+  $("map-hint").textContent = "Markers show saved backend locations; route lines follow the combined planned stops for each vehicle.";
+  $("simulation-clock").textContent = "BACKEND";
+  refreshFleetPanel();
+  if (firstSnapshot) {
+    const points = [
+      ...liveRoutes.flatMap((route) => route.coordinates.map(([lng, lat]) => ({ lat, lng }))),
+      ...trucks.map((truck) => truck.backendPosition).filter(Boolean),
+    ];
+    if (points.length) fitBounds(boundsForNodes(points), 0.12);
+  }
+  requestRender();
+}
+function receiveBackendFleet(event) {
+  if (!BACKEND_MAP_MODE || event.source !== window.parent || !EXPECTED_PARENT_ORIGIN || event.origin !== EXPECTED_PARENT_ORIGIN) return;
+  if (event.data?.type !== "WAYFINDER_BACKEND_FLEET") return;
+  applyBackendFleet(event.data.payload);
+}
+
 async function loadLiveFleet() {
   if (state.routesLoading) return;
   state.routesLoading = true;
@@ -290,6 +484,10 @@ function resetFleet() {
 }
 
 function truckPosition(truck) {
+  if (truck.backendControlled) {
+    return truck.backendPosition ? { ...truck.backendPosition, bearing: 0 } : null;
+  }
+  if (!truck.cumulative?.length || !truck.coordinates?.length) return null;
   const target = clamp(truck.progressM, 0, truck.distanceM);
   let low = 0;
   let high = truck.cumulative.length - 1;
@@ -652,8 +850,13 @@ function drawSimulationRoutes(p) {
 
 function drawTruckMarker(truck, p) {
   const position = truckPosition(truck);
+  if (!position) return;
   const screen = p.toScreen(position.lat, position.lng);
-  const color = truck.status === "DELAYED" ? "#f59e0b" : "#247ba0";
+  const color = truck.status === "DELAYED" || truck.status === "SCHEDULED"
+    ? "#f59e0b"
+    : truck.status === "MAINTENANCE" || truck.status === "AVAILABLE"
+      ? "#64748b"
+      : "#247ba0";
   const selected = truck.id === state.selectedTruckId;
   ctx.save();
   if (selected) {
@@ -688,7 +891,8 @@ function drawTruckMarker(truck, p) {
   ctx.restore();
 
   if (selected || p.zoom >= 9.2) {
-    const labelWidth = Math.max(100, truck.id.length * 6.2 + 14);
+    const label = String(truck.label || truck.id);
+    const labelWidth = Math.max(100, label.length * 6.2 + 14);
     ctx.fillStyle = "rgba(6, 13, 24, 0.91)";
     ctx.strokeStyle = selected ? "rgba(45, 212, 191, 0.8)" : "rgba(148, 163, 184, 0.3)";
     ctx.lineWidth = 1;
@@ -700,7 +904,7 @@ function drawTruckMarker(truck, p) {
     ctx.font = "700 10px system-ui, sans-serif";
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText(truck.id, screen.x + 20, screen.y - 5);
+    ctx.fillText(label, screen.x + 20, screen.y - 5);
   }
 }
 
@@ -709,6 +913,7 @@ function drawTrucks(p) {
   for (const truck of state.trucks) {
     if (state.cityFilter !== "all" && truck.homeCityId !== state.cityFilter) continue;
     const position = truckPosition(truck);
+    if (!position) continue;
     const screen = p.toScreen(position.lat, position.lng);
     if (screen.x < -40 || screen.x > state.size.width + 40 || screen.y < -40 || screen.y > state.size.height + 40) continue;
     drawTruckMarker(truck, p);
@@ -1195,6 +1400,7 @@ function findNearestTruck(x, y) {
   for (const truck of state.trucks) {
     if (state.cityFilter !== "all" && truck.homeCityId !== state.cityFilter) continue;
     const position = truckPosition(truck);
+    if (!position) continue;
     const screen = p.toScreen(position.lat, position.lng);
     const distance = Math.hypot(screen.x - x, screen.y - y);
     if (distance < nearestDistance) {
@@ -1206,6 +1412,10 @@ function findNearestTruck(x, y) {
 }
 
 function refreshFleetPanel() {
+  if (state.backendControlled) {
+    refreshBackendFleetPanel();
+    return;
+  }
   const visibleTrucks = state.cityFilter === "all"
     ? state.trucks
     : state.trucks.filter((truck) => truck.homeCityId === state.cityFilter);
@@ -1258,6 +1468,81 @@ function refreshFleetPanel() {
     const cityTrucks = state.trucks.filter((truck) => truck.homeCityId === city.id);
     const cityMoving = cityTrucks.filter((truck) => truck.status === "MOVING").length;
     return `<div class="city-breakdown-row"><span class="dot" style="background:${cityColor(city.id)};box-shadow:0 0 6px ${cityColor(city.id)}"></span><strong>${city.name}</strong><span class="muted">${cityTrucks.length} trucks</span><span class="muted">${cityMoving} moving</span></div>`;
+  }).join("");
+}
+
+function refreshBackendFleetPanel() {
+  const visibleTrucks = state.cityFilter === "all"
+    ? state.trucks
+    : state.trucks.filter((truck) => truck.homeCityId === state.cityFilter);
+  const moving = visibleTrucks.filter((truck) => truck.status === "MOVING").length;
+  $("sim-stat-total").textContent = String(visibleTrucks.length);
+  $("sim-stat-moving").textContent = String(moving);
+  $("sim-stat-delayed").textContent = "—";
+  $("sim-stat-distance").textContent = "Not reported";
+  $("fleet-count").textContent = visibleTrucks.length + " trucks";
+  $("simulation-clock").textContent = "BACKEND";
+  const clockLabel = document.querySelector(".simulation-clock span:nth-of-type(2)");
+  if (clockLabel) clockLabel.textContent = "DATA";
+  const statLabels = document.querySelectorAll(".stat-grid .stat > span");
+  if (statLabels[1]) statLabels[1].textContent = "On trip";
+  if (statLabels[2]) statLabels[2].textContent = "Delay data";
+  $("simulation-toggle").textContent = "Backend controlled";
+  $("simulation-toggle").disabled = true;
+  $("simulation-reset").disabled = true;
+  $("simulation-speed").disabled = true;
+
+  if (!visibleTrucks.length) {
+    $("fleet-list").innerHTML = '<p class="empty">No backend vehicles for this city yet.</p>';
+  } else {
+    $("fleet-list").innerHTML = visibleTrucks.map((truck) => {
+      const progress = truck.distanceM > 0 ? Math.max(0, Math.min(100, Math.round((truck.progressM / truck.distanceM) * 100))) : 0;
+      const selected = truck.id === state.selectedTruckId;
+      const statusClass = truckStatusClass(truck);
+      const progressText = truck.tripStatus === "DRAFT" ? "Planned" : truck.tripStatus === "ONGOING" ? "Not reported" : "—";
+      return '<button class="fleet-row ' + (selected ? "selected" : "") + '" type="button" data-truck-id="' + escapeHtml(truck.id) + '">'
+        + '<span class="fleet-row-status ' + statusClass + '"></span>'
+        + '<span class="fleet-row-main"><strong>' + escapeHtml(truck.label || truck.id) + '</strong><small>' + escapeHtml(truck.routeName) + ' · ' + escapeHtml(truck.driver) + '</small><span class="fleet-progress"><i style="width:' + progress + '%"></i></span></span>'
+        + '<span class="fleet-row-meta"><b>' + escapeHtml(truckStatusLabel(truck)) + '</b><small>' + progressText + '</small></span></button>';
+    }).join("");
+  }
+
+  const selectedTruck = state.trucks.find((truck) => truck.id === state.selectedTruckId);
+  if (!selectedTruck) {
+    $("selected-truck").innerHTML = '<p class="empty">No backend vehicle is selected.</p>';
+  } else {
+    const position = truckPosition(selectedTruck);
+    const positionText = position ? position.lat.toFixed(5) + ", " + position.lng.toFixed(5) : "No saved location";
+    const remainingText = selectedTruck.tripStatus === "DRAFT" && selectedTruck.distanceM > 0
+      ? formatKm(selectedTruck.distanceM / 1000)
+      : selectedTruck.tripStatus === "ONGOING" ? "Not reported" : "—";
+    const progress = selectedTruck.distanceM > 0
+      ? Math.max(0, Math.min(100, Math.round((selectedTruck.progressM / selectedTruck.distanceM) * 100)))
+      : 0;
+    const progressText = selectedTruck.tripStatus === "DRAFT"
+      ? "Planned; movement telemetry is not reported"
+      : selectedTruck.tripStatus === "ONGOING"
+        ? "Trip progress is not reported"
+        : "No active saved trip";
+    $("selected-truck").innerHTML = '<div class="selected-truck-heading"><span class="fleet-row-status ' + truckStatusClass(selectedTruck) + '"></span><strong>'
+      + escapeHtml(selectedTruck.label || selectedTruck.id) + '</strong><span class="status-chip ' + truckStatusClass(selectedTruck) + '">'
+      + escapeHtml(truckStatusLabel(selectedTruck)) + '</span></div>'
+      + '<div class="selected-truck-route"><span>Assigned trip</span><strong>' + escapeHtml(selectedTruck.routeName) + '</strong><small>'
+      + escapeHtml(selectedTruck.driver) + ' · ' + selectedTruck.loadTons.toFixed(1) + ' t cargo</small></div>'
+      + '<div class="selected-truck-stats"><div><span>Speed</span><strong>Not reported</strong></div><div><span>Planned distance</span><strong>'
+      + escapeHtml(remainingText) + '</strong></div><div><span>ETA</span><strong>Not reported</strong></div><div><span>Fuel</span><strong>Not reported</strong></div></div>'
+      + '<div class="selected-truck-location"><span>Saved location</span><code>' + escapeHtml(positionText) + '</code></div>'
+      + '<div class="selected-truck-progress"><i style="width:' + progress + '%"></i></div><small class="backend-progress-label">'
+      + escapeHtml(progressText) + '</small>';
+  }
+
+  const cities = state.graph.cities.filter((city) => !city.isIntercity);
+  $("city-breakdown").innerHTML = cities.map((city) => {
+    const cityTrucks = state.trucks.filter((truck) => truck.homeCityId === city.id);
+    const cityMoving = cityTrucks.filter((truck) => truck.status === "MOVING").length;
+    return '<div class="city-breakdown-row"><span class="dot" style="background:' + cityColor(city.id) + ';box-shadow:0 0 6px '
+      + cityColor(city.id) + '"></span><strong>' + escapeHtml(city.name) + '</strong><span class="muted">'
+      + cityTrucks.length + ' trucks</span><span class="muted">' + cityMoving + ' on trip</span></div>';
   }).join("");
 }
 
@@ -1548,7 +1833,8 @@ function refreshSelection() {
 /* ------------------------------------------------------------------ */
 
 function syncUrl() {
-  const params = new URLSearchParams();
+  const params = new URLSearchParams(window.location.search);
+  for (const key of ["city", "seed", "from", "to"]) params.delete(key);
   if (state.cityFilter !== "all") params.set("city", String(state.cityFilter));
   if (state.seed !== DEFAULT_SEED) params.set("seed", String(state.seed));
   const query = params.toString();
@@ -2079,6 +2365,7 @@ function bindEvents() {
 
 function init() {
   const params = new URLSearchParams(window.location.search);
+  if (params.get("compact") === "1") document.body.classList.add("compact-map-mode");
   const requestedSeed = params.has("seed") ? Number(params.get("seed")) : NaN;
   const seed =
     Number.isInteger(requestedSeed) && requestedSeed >= 0
@@ -2135,9 +2422,34 @@ function init() {
     if (pathBounds) fitBounds(pathBounds, 0.14);
   }
   refreshAll();
-  setMapStatus("LOADING MAP", "live");
-  showStatus("Loading live map tiles and road routes for the simulated fleet.", "info");
-  void loadLiveFleet();
+  if (BACKEND_MAP_MODE) {
+    document.body.classList.add("backend-map-mode");
+    document.title = "Wayfinder Fleet Map · Backend";
+    document.querySelector(".brand-title").textContent = "Wayfinder Fleet Map";
+    document.querySelector(".brand-sub").textContent = "Backend-managed vehicles · saved trip routes";
+    const panelTitles = document.querySelectorAll(".sidebar .panel h2");
+    if (panelTitles[0]) panelTitles[0].textContent = "Backend fleet";
+    if (panelTitles[1]) panelTitles[1].textContent = "Selected vehicle";
+    if (panelTitles[2]) panelTitles[2].textContent = "Fleet activity";
+    const legend = document.querySelector(".legend");
+    if (legend) legend.innerHTML = '<span><i class="truck-dot truck-moving"></i>On trip</span><span><i class="truck-dot truck-delayed"></i>Scheduled</span><span><i class="line line-live-route"></i>Planned stops</span>';
+    window.addEventListener("message", receiveBackendFleet);
+    state.backendControlled = true;
+    state.simulationRunning = false;
+    $("simulation-toggle").disabled = true;
+    $("simulation-reset").disabled = true;
+    $("simulation-speed").disabled = true;
+    $("fleet-live-status").textContent = "WAITING FOR BACKEND";
+    $("fleet-subtitle").textContent = "Waiting for saved vehicles and trips from the dashboard";
+    $("map-hint").textContent = "Waiting for backend fleet data.";
+    setMapStatus("BACKEND MAP", "live");
+    refreshFleetPanel();
+    showStatus("Waiting for saved backend vehicles and trip routes.", "info");
+  } else {
+    setMapStatus("LOADING MAP", "live");
+    showStatus("Loading live map tiles and road routes for the simulated fleet.", "info");
+    void loadLiveFleet();
+  }
   window.requestAnimationFrame(advanceSimulation);
 }
 

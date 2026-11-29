@@ -28,6 +28,28 @@ The page generates the graph in the browser with the shared core module, so the
 map works even if the committed artifacts are stale. The committed files in
 `static/network/` are what the C++ side should read.
 
+## Connect the dashboard
+
+The dashboard's **Live map** embeds this viewer in backend mode. Run the Flask
+fleet backend, the dashboard, and this simulation viewer. By default, the
+dashboard expects the map at `http://127.0.0.1:6060`; set
+`NEXT_PUBLIC_SIMULATION_URL` to the simulation viewer's reachable URL when
+they are hosted on different machines or domains.
+
+In backend mode, the simulation does not create its demo fleet. The dashboard
+sends its backend response data to the embedded viewer using a restricted
+`postMessage` feed; the access token and driver contact/license fields are not
+sent to the simulation. Vehicle markers use each saved vehicle location, and
+one planned route per vehicle combines ordered stops across its saved DRAFT and
+ONGOING trips. The dashboard refreshes fleet data every 15 seconds. To create
+data, an ADMIN or MANAGER can add a vehicle or plan a trip from the map; trip
+assignment and driver selection remain handled by the backend dispatch API.
+Other roles can view the map.
+
+The backend currently stores a vehicle's registered location and planned trip
+stops, not live GPS telemetry or a road-by-road route geometry. The map does
+not simulate vehicle movement in backend mode.
+
 ## Fleet simulation controls
 
 - View a real OpenStreetMap basemap with visible attribution.

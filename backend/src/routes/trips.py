@@ -34,6 +34,16 @@ def get_trips():
                 "weight": trip.weight,
                 "pickup": {"lat": trip.pickup.lat, "lon": trip.pickup.lon},
                 "drop": {"lat": trip.drop.lat, "lon": trip.drop.lon},
+                "stops": [
+                    {
+                        "sequence": stop.sequence,
+                        "type": stop.type,
+                        "lat": stop.lat,
+                        "lon": stop.lon,
+                        "cumulative_km": stop.cumulative_km,
+                    }
+                    for stop in (trip.stops or [])
+                ],
                 "route_total_km": trip.route_total_km,
                 "created_at": trip.created_at.isoformat() if trip.created_at else None,
             }
@@ -53,7 +63,7 @@ def engine_health():
 
 
 @trips_bp.route("/assign", methods=["POST"])
-@role_required("ADMIN", "MANAGER", "HR")
+@role_required("ADMIN", "MANAGER")
 def assign_trip():
     """
     Single request:

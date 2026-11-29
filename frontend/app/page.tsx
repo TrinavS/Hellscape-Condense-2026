@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type UIEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type UIEvent } from "react";
 import CostingPanel from "./costing/CostingPanel";
 import { downloadCsv } from "./csv";
 import { backendRequest, clearAuthSession, createStaffAccount, deleteDriver, deleteVehicle, getAuthSession, getDrivers, getEngineStatus, getFleetPerformance, getTrips, getVehicles, signIn, type AssignmentResponse, type AuthSession, type AuthUser, type BackendDriver, type BackendTrip, type BackendVehicle, type FleetPerformance, type UserRole } from "./fleetApi";
@@ -10,6 +10,8 @@ type InsightKind = "utilisation" | "fatigue" | "fuel" | "alerts";
 type Vehicle = { id: string; name: string; model: string; plate: string; status: "Available" | "On trip" | "Maintenance"; fuel: "Diesel" | "Petrol" | "CNG" | "EV"; requiredLicenseType?: string; level: number | null; capacity: string; driver: string; route: string; backendManaged?: boolean };
 type Driver = { id: string; name: string; initials: string; contact: string; licence: string; experience: number; status: "Available" | "On trip" | "On leave" | "Suspended"; fatigue: "Low" | "Medium" | "High" | "Not reported"; backendManaged?: boolean };
 type Trip = { id: string; vehicle: string; route: string; driver: string; status: "In progress" | "Scheduled" | "Completed"; eta: string; distance: string; fuel: string; serviceDate: string };
+
+const simulationBaseUrl = (process.env.NEXT_PUBLIC_SIMULATION_URL || "http://127.0.0.1:6060").replace(/\/+$/, "");
 
 const initialVehicles: Vehicle[] = [
   { id: "VH-2048", name: "Bluebird Express", model: "Tata Prima 5530.S", plate: "KA 03 MN 4821", status: "On trip", fuel: "Diesel", level: 68, capacity: "28,000 kg", driver: "Arjun Mehta", route: "Bengaluru → Chennai" },
@@ -148,6 +150,9 @@ export default function Home() {
   const [vehicles, setVehicles] = useState(initialVehicles);
   const [drivers, setDrivers] = useState(initialDrivers);
   const [trips, setTrips] = useState(initialTrips);
+  const [backendVehicles, setBackendVehicles] = useState<BackendVehicle[]>([]);
+  const [backendDrivers, setBackendDrivers] = useState<BackendDriver[]>([]);
+  const [backendTrips, setBackendTrips] = useState<BackendTrip[]>([]);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("All statuses");
   const [dark, setDark] = useState(false);
@@ -161,20 +166,20 @@ export default function Home() {
   const [sort, setSort] = useState(true);
   const [insight, setInsight] = useState<InsightKind | null>(null);
   const [selectedVehicle, setSelectedVehicle] = useState<Vehicle | null>(null);
-  const [mapLayer, setMapLayer] = useState("Status");
   const [backendStatus, setBackendStatus] = useState<"connecting" | "connected" | "partial" | "offline">("connecting");
   const [engineReady, setEngineReady] = useState<boolean | null>(null);
   const [overviewPerformance, setOverviewPerformance] = useState<FleetPerformance | null>(null);
   const [navbarVisible, setNavbarVisible] = useState(true);
+  const simulationFrameRef = useRef<HTMLIFrameElement>(null);
   const contentPaneRef = useRef<HTMLDivElement>(null);
   const floatingNavRef = useRef<HTMLElement>(null);
   const previousScrollTop = useRef(0);
   const role = authSession?.user.role ?? null;
   const allowedSections = role ? roleSections[role] : [];
   const visibleNav = nav.filter(item => allowedSections.includes(item.label));
-  const canManageVehicles = role === "ADMIN" || role === "MANAGER" || role === "HR";
+  const canManageVehicles = role === "ADMIN" || role === "MANAGER";
   const canManageDrivers = role === "ADMIN" || role === "MANAGER" || role === "HR";
-  const canManageTrips = role === "ADMIN" || role === "MANAGER" || role === "HR";
+  const canManageTrips = role === "ADMIN" || role === "MANAGER";
   const canEditCosting = role === "ADMIN" || role === "MANAGER" || role === "ACCOUNTANT";
   const userName = authSession?.user.username ?? "";
   const userInitials = userName.split(/[\s._-]+/).filter(Boolean).map(part => part[0]).join("").slice(0, 2).toUpperCase() || "U";
@@ -190,6 +195,9 @@ export default function Home() {
       setAuthSession(null);
       setSection("Overview");
       setBackendStatus("offline");
+      setBackendVehicles([]);
+      setBackendDrivers([]);
+      setBackendTrips([]);
       setLoginError("Your session expired. Sign in again.");
     };
     window.addEventListener("wayfinder:auth-expired", onAuthExpired);
@@ -218,9 +226,18 @@ export default function Home() {
       if (!active) return;
       const loadedVehicles = vehicleResult.status === "fulfilled" ? vehicleResult.value.map(toVehicle) : initialVehicles;
       const loadedDrivers = driverResult.status === "fulfilled" ? driverResult.value.map(toDriver) : initialDrivers;
-      if (vehicleResult.status === "fulfilled") setVehicles(loadedVehicles);
-      if (driverResult.status === "fulfilled") setDrivers(loadedDrivers);
-      if (tripResult.status === "fulfilled") setTrips(tripResult.value.map(trip => toTrip(trip, loadedVehicles, loadedDrivers)));
+      if (vehicleResult.status === "fulfilled") {
+        setVehicles(loadedVehicles);
+        setBackendVehicles(vehicleResult.value);
+      } else setBackendVehicles([]);
+      if (driverResult.status === "fulfilled") {
+        setDrivers(loadedDrivers);
+        setBackendDrivers(driverResult.value);
+      } else setBackendDrivers([]);
+      if (tripResult.status === "fulfilled") {
+        setTrips(tripResult.value.map(trip => toTrip(trip, loadedVehicles, loadedDrivers)));
+        setBackendTrips(tripResult.value);
+      } else setBackendTrips([]);
       const availableResources = [vehicleResult, driverResult, tripResult].filter(result => result.status === "fulfilled").length;
       setBackendStatus(availableResources === 3 ? "connected" : availableResources === 0 ? "offline" : "partial");
       setEngineReady(engineResult.status === "fulfilled");
@@ -228,6 +245,50 @@ export default function Home() {
     });
     return () => { active = false; };
   }, [authReady, authSession?.accessToken]);
+  const sendBackendFleetToSimulation = useCallback(() => {
+    if (!authSession) return;
+    try {
+      simulationFrameRef.current?.contentWindow?.postMessage({
+        type: "WAYFINDER_BACKEND_FLEET",
+        payload: {
+          vehicles: backendVehicles.map(({ vehicle_id, vehicle_model, status, location }) => ({ vehicle_id, vehicle_model, status, location })),
+          drivers: backendDrivers.map(({ driver_id, name }) => ({ driver_id, name })),
+          trips: backendTrips.map(({ trip_id, vehicle_id, driver_id, status, weight, pickup, drop, stops, route_total_km }) => ({
+            trip_id, vehicle_id, driver_id, status, weight, pickup, drop, stops, route_total_km,
+          })),
+        },
+      }, new URL(simulationBaseUrl).origin);
+    } catch {
+      // An invalid or unavailable simulation URL leaves the map frame disconnected.
+    }
+  }, [authSession, backendVehicles, backendDrivers, backendTrips]);
+  useEffect(() => {
+    if ((section === "Live map" || section === "Overview") && authSession) sendBackendFleetToSimulation();
+  }, [section, authSession?.accessToken, sendBackendFleetToSimulation]);
+  useEffect(() => {
+    if ((section !== "Live map" && section !== "Overview") || !authSession) return;
+    let active = true;
+    const refreshMapData = async () => {
+      const [vehicleResult, driverResult, tripResult] = await Promise.allSettled([getVehicles(), getDrivers(), getTrips()] as const);
+      if (!active) return;
+      if (vehicleResult.status === "fulfilled") {
+        setBackendVehicles(vehicleResult.value);
+        setVehicles(vehicleResult.value.map(toVehicle));
+      }
+      if (driverResult.status === "fulfilled") {
+        setBackendDrivers(driverResult.value);
+        setDrivers(driverResult.value.map(toDriver));
+      }
+      if (tripResult.status === "fulfilled") {
+        setBackendTrips(tripResult.value);
+        const currentVehicles = vehicleResult.status === "fulfilled" ? vehicleResult.value.map(toVehicle) : [];
+        const currentDrivers = driverResult.status === "fulfilled" ? driverResult.value.map(toDriver) : [];
+        setTrips(tripResult.value.map(trip => toTrip(trip, currentVehicles, currentDrivers)));
+      }
+    };
+    const interval = window.setInterval(() => void refreshMapData(), 15000);
+    return () => { active = false; window.clearInterval(interval); };
+  }, [section, authSession?.accessToken]);
   useEffect(() => {
     if (!modal) return;
     const activeElement=document.activeElement;
@@ -252,6 +313,7 @@ export default function Home() {
   const filteredDrivers = useMemo(() => drivers.filter(d => `${d.id} ${d.name} ${d.licence}`.toLowerCase().includes(query.toLowerCase()) && (filter === "All statuses" || d.status === filter)), [drivers, query, filter]);
   const filteredTrips = useMemo(() => trips.filter(t => `${t.id} ${t.vehicle} ${t.driver} ${t.route}`.toLowerCase().includes(query.toLowerCase()) && (filter === "All statuses" || t.status === filter)), [trips, query, filter]);
   const liveDataLoaded = backendStatus === "connected";
+  const activeMapRouteCount = new Set(backendTrips.filter(trip => trip.status === "DRAFT" || trip.status === "ONGOING").map(trip => trip.vehicle_id)).size;
   const dashboardVehicleCount = liveDataLoaded ? vehicles.length : 24;
   const dashboardAvailableVehicles = liveDataLoaded ? vehicles.filter(vehicle => vehicle.status === "Available").length : 18;
   const dashboardDriversOnDuty = liveDataLoaded ? drivers.filter(driver => driver.status === "Available" || driver.status === "On trip").length : 18;
@@ -291,6 +353,9 @@ export default function Home() {
     setSection("Overview");
     setModal(null);
     setBackendStatus("offline");
+    setBackendVehicles([]);
+    setBackendDrivers([]);
+    setBackendTrips([]);
   }
   async function addVehicle(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); const data = new FormData(event.currentTarget); const name = String(data.get("model") || "New fleet vehicle");
@@ -305,6 +370,15 @@ export default function Home() {
       });
       const vehicle = toVehicle({ vehicle_id: result.vehicle_id, vehicle_model: name, max_capacity: maxCapacity, status, fuel_type: fuelType, required_license_type: requiredLicenseType });
       setVehicles(prev => [...prev, vehicle]);
+      setBackendVehicles(prev => [...prev, {
+        vehicle_id: result.vehicle_id,
+        vehicle_model: name,
+        max_capacity: maxCapacity,
+        status,
+        fuel_type: fuelType,
+        required_license_type: requiredLicenseType,
+        location: { lat: Number(data.get("latitude")), lon: Number(data.get("longitude")) },
+      }]);
       setModal(null); setQuery(""); setFilter("All statuses"); notify(`${name} saved to the fleet backend`);
     } catch (error) {
       notify(`Could not add vehicle: ${error instanceof Error ? error.message : "backend request failed"}`);
@@ -318,6 +392,7 @@ export default function Home() {
       try {
         const result = await backendRequest<{ "driver Id": string }>("api/drivers/add", { method: "POST", body: JSON.stringify(payload) });
         setDrivers(prev => [toDriver({ driver_id: result["driver Id"], ...payload }), ...prev]);
+        setBackendDrivers(prev => [{ driver_id: result["driver Id"], ...payload }, ...prev]);
         notify(`${name} saved to the driver backend`);
       } catch (error) {
         notify(`Could not add driver: ${error instanceof Error ? error.message : "backend request failed"}`);
@@ -353,9 +428,24 @@ export default function Home() {
           serviceDate: new Date().toISOString().slice(0, 10),
         };
         setTrips(prev => [newTrip, ...prev]);
+        const plannedStops = (route?.stops ?? [])
+          .filter(stop => stop.request_id === requestId)
+          .map((stop, sequence) => ({ sequence, type: stop.type, lat: stop.lat, lon: stop.lon, cumulative_km: stop.cumulative_km }));
+        setBackendTrips(prev => [{
+          trip_id: tripId,
+          vehicle_id: assignment.vehicle_id,
+          driver_id: assignment.driver_id,
+          status: "DRAFT",
+          weight: payload.weight,
+          pickup: payload.pickup,
+          drop: payload.drop,
+          stops: plannedStops,
+          route_total_km: route?.total_km ?? 0,
+        }, ...prev]);
         setEngineReady(true);
         try {
           const savedTrips = await getTrips();
+          setBackendTrips(savedTrips);
           setTrips(savedTrips.map(trip => toTrip(trip, vehicles, drivers)));
         } catch { /* The assignment response already contains the saved trip ID. */ }
         notify(`Trip assigned to ${newTrip.vehicle} with ${newTrip.driver}`);
@@ -372,6 +462,7 @@ export default function Home() {
     try {
       await deleteVehicle(vehicle.id);
       setVehicles(prev => prev.filter(v => v.id !== vehicle.id));
+      setBackendVehicles(prev => prev.filter(v => v.vehicle_id !== vehicle.id));
       setSelectedVehicle(current => current?.id === vehicle.id ? null : current);
       notify(`${vehicle.name} deleted`);
     } catch (error) {
@@ -384,6 +475,7 @@ export default function Home() {
     try {
       await deleteDriver(driver.id);
       setDrivers(previous => previous.filter(item => item.id !== driver.id));
+      setBackendDrivers(previous => previous.filter(item => item.driver_id !== driver.id));
       notify(`${driver.name} deleted`);
     } catch (error) {
       notify(`Could not delete driver: ${error instanceof Error ? error.message : "backend request failed"}`);
@@ -413,7 +505,7 @@ export default function Home() {
         <div className="top-actions"><span className="connection" aria-live="polite"><i/>{backendStatus === "connecting" ? "Connecting to backend" : backendStatus === "connected" ? "Backend connected" : backendStatus === "partial" ? "Backend partially available" : "Backend unavailable · sample data"}</span><button className="icon-button theme-toggle" aria-label="Toggle color theme" aria-pressed={dark} onClick={() => setDark(!dark)}><Icon name={dark ? "sun" : "moon"}/></button><button className="icon-button notification-button" aria-label="Notifications" onClick={() => notify("You’re all caught up")}><Icon name="bell"/><i/></button><span className="top-divider"/><span className="top-role">{role}</span><button type="button" className="top-user" onClick={signOut} aria-label={`Sign out ${userName}`} title="Sign out"><Avatar initials={userInitials} tint="teal"/><span>Sign out</span></button></div>
       </header>
       <div className="content" ref={contentPaneRef} onScroll={handleContentScroll}>
-        <div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-line"/>SATURDAY, NOVEMBER 28, 2026</div><h1>{section === "Overview" ? `Good morning, ${userName}` : section}</h1><p>{section === "Overview" ? "Here’s what’s happening across your fleet today." : section === "Live map" ? "A live view of every vehicle moving across your network." : section === "RBAC" ? "Manage workspace access and role permissions." : section === "Costing" ? "Review fuel spend, tune vehicle assumptions and estimate trip costs." : `Manage your ${section.toLowerCase()} across the Northstar network.`}</p></div><div className="heading-actions"><div className="date-chip"><Icon name="clock" size={15}/>Last updated <strong>just now</strong></div>{((section === "Vehicles" && canManageVehicles) || (section === "Drivers" && canManageDrivers) || (section === "Trips" && canManageTrips)) && <button className="button-primary" onClick={() => setModal(section)}><Icon name="plus" size={17}/>Add {section === "Vehicles" ? "vehicle" : section === "Drivers" ? "driver" : "trip"}</button>}</div></div>
+        <div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-line"/>SATURDAY, NOVEMBER 28, 2026</div><h1>{section === "Overview" ? `Good morning, ${userName}` : section}</h1><p>{section === "Overview" ? "Here’s what’s happening across your fleet today." : section === "Live map" ? "Registered vehicle locations and saved trip routes across your network." : section === "RBAC" ? "Manage workspace access and role permissions." : section === "Costing" ? "Review fuel spend, tune vehicle assumptions and estimate trip costs." : `Manage your ${section.toLowerCase()} across the Northstar network.`}</p></div><div className="heading-actions"><div className="date-chip"><Icon name="clock" size={15}/>Last updated <strong>just now</strong></div>{((section === "Vehicles" && canManageVehicles) || (section === "Drivers" && canManageDrivers) || (section === "Trips" && canManageTrips)) && <button className="button-primary" onClick={() => setModal(section)}><Icon name="plus" size={17}/>Add {section === "Vehicles" ? "vehicle" : section === "Drivers" ? "driver" : "trip"}</button>}</div></div>
 
         {section === "Overview" && <>
           <div className="stats-grid">
@@ -428,12 +520,12 @@ export default function Home() {
             <button onClick={()=>setInsight("fuel")}><span className="insight-glyph"><Icon name="fuel" size={16}/></span><span><strong>Fuel watchlist</strong><small>2 vehicles below 25%</small></span><Icon name="arrow" size={15}/></button>
             <button onClick={()=>setInsight("alerts")}><span className="insight-glyph alert-glyph"><Icon name="bell" size={16}/></span><span><strong>Fleet alerts</strong><small>3 recent events · 1 urgent</small></span><Icon name="arrow" size={15}/></button>
           </div>
-          <div className="overview-grid"><section className="panel map-panel"><div className="panel-heading"><div><div className="panel-title">Live fleet activity <span className="tiny-live"><i/>LIVE</span></div><p>Vehicle positions across southern India</p></div><button className="subtle-button" onClick={() => navTo("Live map")}>Full map <Icon name="arrow" size={15}/></button></div><div className="map-visual"><div className="map-grid-lines"/><svg className="map-roads" viewBox="0 0 760 340" preserveAspectRatio="none" aria-label="Stylized map showing routes between Bengaluru, Chennai, Mysuru and Hyderabad"><path className="road-shadow" d="M170 226 C250 188 302 182 382 154 S506 98 617 78 M170 226 C135 178 127 134 151 75 M170 226 C266 264 347 282 461 282 M382 154 C414 119 449 91 500 49 M382 154 C359 102 352 75 369 42 M382 154 C423 196 448 240 461 282"/><path className="road-main" d="M170 226 C250 188 302 182 382 154 S506 98 617 78 M170 226 C135 178 127 134 151 75 M170 226 C266 264 347 282 461 282 M382 154 C414 119 449 91 500 49 M382 154 C359 102 352 75 369 42 M382 154 C423 196 448 240 461 282"/><path className="route-line" d="M170 226 C250 188 302 182 382 154 S506 98 617 78"/><path className="route-line secondary-route" d="M170 226 C135 178 127 134 151 75"/><path className="route-line third-route" d="M170 226 C266 264 347 282 461 282"/></svg><span className="map-city city-blr">Bengaluru<small>18 vehicles</small></span><span className="map-city city-chn">Chennai</span><span className="map-city city-mys">Mysuru</span><span className="map-city city-hyd">Hyderabad</span><span className="map-city city-vij">Vijayawada</span><span className="map-city city-hub">Mangaluru</span><button className="vehicle-pin pin-one" aria-label="Bluebird Express, on trip"><Icon name="truck" size={14}/></button><button className="vehicle-pin pin-two" aria-label="Green Mile, on trip"><Icon name="truck" size={14}/></button><button className="vehicle-pin pin-three" aria-label="Sunrise Haul, low fuel"><Icon name="truck" size={14}/><i/></button><button className="vehicle-pin pin-sos" aria-label="SOS alert vehicle"><Icon name="bell" size={13}/><i/></button><span className="map-legend"><i className="legend-teal"/>On trip <i className="legend-navy"/>Available</span><button className="map-zoom" onClick={() => navTo("Live map")}>＋<span>−</span></button><span className="map-attribution">Map data · Northstar Fleet</span></div><div className="map-footer"><span><i className="legend-teal"/>12 on the move</span><span><i className="legend-navy"/>8 available</span><span><i className="legend-amber"/>2 in maintenance</span><button onClick={() => navTo("Live map")}>View all 24 vehicles <Icon name="arrow" size={14}/></button></div></section>
+          <div className="overview-grid"><section className="panel map-panel"><div className="panel-heading"><div><div className="panel-title">Live fleet activity <span className="tiny-live"><i/>LIVE</span></div><p>Registered vehicle locations and saved trips</p></div><button className="subtle-button" onClick={() => navTo("Live map")}>Full map <Icon name="arrow" size={15}/></button></div><iframe ref={simulationFrameRef} className="overview-simulation-map" src={`${simulationBaseUrl}/?mode=backend&compact=1`} title="Backend fleet map preview" referrerPolicy="strict-origin-when-cross-origin" onLoad={sendBackendFleetToSimulation}/><div className="overview-map-footer"><span>{backendVehicles.length} saved vehicles</span><span>{activeMapRouteCount} active routes</span><button type="button" onClick={() => navTo("Live map")}>Open interactive map <Icon name="arrow" size={14}/></button></div></section>
             <section className="panel schedule-panel"><div className="panel-heading"><div><div className="panel-title">Today&apos;s schedule</div><p>Upcoming arrivals and departures</p></div><button className="more-button" aria-label="Schedule options" onClick={() => navTo("Trips")}><Icon name="more"/></button></div><div className="schedule-date"><span className="calendar-day">28</span><span><strong>Saturday</strong><small>November 2026</small></span><button className="subtle-button">Today <Icon name="down" size={14}/></button></div><div className="schedule-list">{dashboardSchedule.map((x,index)=><div className="schedule-item" key={`${x.time}-${index}`}><div className="schedule-time">{x.time}<small>{x.meridiem}</small></div><div className={`schedule-rail rail-${x.tone}`}><i/></div><div className="schedule-info"><div><strong>{x.title}</strong><span className={`schedule-tag tag-${x.tone}`}>{x.tag}</span></div><p>{x.desc}</p></div></div>)}</div><button className="schedule-link" onClick={() => navTo("Trips")}>View trip schedule <Icon name="arrow" size={15}/></button></section></div>
           <FleetTable vehicles={filteredVehicles.slice(0, 5)} onView={() => navTo("Vehicles")} onSelectVehicle={setSelectedVehicle} onRemove={removeVehicle} canManage={canManageVehicles}/>
         </>}
 
-        {section === "Live map" && <section className="panel full-map-panel"><div className="panel-heading"><div><div className="panel-title">Fleet locations <span className="tiny-live"><i/>LIVE</span></div><p>GPS positions update every 15 seconds · Demo view</p></div><div className="map-filter-chips" role="group" aria-label="Map marker layer">{["Status","Fatigue","Fuel"].map(layer=><button key={layer} className={mapLayer===layer?"chip-selected":""} aria-pressed={mapLayer===layer} onClick={()=>setMapLayer(layer)}>{layer}</button>)}</div></div><div className="map-visual big-map"><div className="map-grid-lines"/><svg className="map-roads" viewBox="0 0 1100 560" preserveAspectRatio="none"><path className="road-shadow" d="M260 365 C380 310 435 292 564 248 S750 170 910 138 M260 365 C200 275 190 200 228 115 M260 365 C420 428 540 460 680 458 M564 248 C620 180 665 122 744 68 M564 248 C520 160 515 112 540 60 M564 248 C630 325 670 390 680 458"/><path className="road-main" d="M260 365 C380 310 435 292 564 248 S750 170 910 138 M260 365 C200 275 190 200 228 115 M260 365 C420 428 540 460 680 458 M564 248 C620 180 665 122 744 68 M564 248 C520 160 515 112 540 60 M564 248 C630 325 670 390 680 458"/><path className="route-line" d="M260 365 C380 310 435 292 564 248 S750 170 910 138"/><path className="route-line secondary-route" d="M260 365 C200 275 190 200 228 115"/></svg>{[["Bengaluru","city-blr"],["Chennai","city-chn"],["Mysuru","city-mys"],["Hyderabad","city-hyd"],["Vijayawada","city-vij"],["Mangaluru","city-hub"]].map(([city,cls])=><span className={`map-city ${cls}`} key={city}>{city}</span>)}<button className={`vehicle-pin pin-one layer-${mapLayer.toLowerCase()}`}><Icon name="truck" size={14}/></button><button className={`vehicle-pin pin-two layer-${mapLayer.toLowerCase()}`}><Icon name="truck" size={14}/></button><button className={`vehicle-pin pin-three layer-${mapLayer.toLowerCase()}`}><Icon name="truck" size={14}/><i/></button><button className="vehicle-pin pin-sos" aria-label="SOS alert vehicle"><Icon name="bell" size={13}/><i/></button><span className="map-legend"><i className="legend-teal"/>On trip <i className="legend-navy"/>Available</span><button className="map-zoom">＋<span>−</span></button><span className="map-attribution">Map data · Northstar Fleet</span></div><div className="full-map-list">{vehicles.filter(v=>v.status==="On trip").map(v=><div key={v.id}><span className="vehicle-list-pin"><Icon name="truck" size={16}/></span><span><strong>{v.name}</strong><small>{v.route} · {v.driver}</small></span><span className="fuel-mini"><span style={{width:`${v.level ?? 0}%`}}/></span><b>{v.level == null ? "Not reported" : `${v.level}%`}</b></div>)}</div></section>}
+        {section === "Live map" && <section className="panel full-map-panel"><div className="panel-heading"><div><div className="panel-title">Fleet locations <span className="tiny-live"><i/>BACKEND</span></div><p>Saved vehicle locations and assigned trip routes · refreshes every 15 seconds</p></div><div className="map-actions"><span>{backendVehicles.length} vehicles</span><span>{activeMapRouteCount} active routes</span>{canManageVehicles&&<button className="button-secondary" type="button" onClick={()=>setModal("Vehicles")}>Add vehicle</button>}{canManageTrips&&<button className="button-primary" type="button" onClick={()=>setModal("Trips")}>Plan trip</button>}</div></div><iframe ref={simulationFrameRef} className="simulation-map-frame" src={`${simulationBaseUrl}/?mode=backend`} title="Interactive fleet map showing backend vehicles and saved trip routes" referrerPolicy="strict-origin-when-cross-origin" onLoad={sendBackendFleetToSimulation}/><div className="simulation-map-footer"><span>{role === "ADMIN" || role === "MANAGER" ? "Create a vehicle or plan a trip to update this map." : "Map access is read-only for your role."}</span><span>Map data is supplied by your dashboard session.</span></div></section>}
 
         {section === "Vehicles" && <FleetTable vehicles={filteredVehicles} onView={() => setModal("Vehicles")} onSelectVehicle={setSelectedVehicle} onRemove={removeVehicle} canManage={canManageVehicles} standalone query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} sort={() => setSort(!sort)} sortAsc={sort}/>}
         {section === "Drivers" && <DataPanel title="Driver directory" subtitle={`${filteredDrivers.length} drivers in your fleet`} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} filters={["All statuses","Available","On trip","On leave","Suspended"]} empty={filteredDrivers.length===0} onClear={()=>{setQuery("");setFilter("All statuses")}}><table><thead><tr><th>DRIVER</th><th>CONTACT</th><th>LICENCE</th><th>EXPERIENCE</th><th>FATIGUE</th><th>STATUS</th><th/></tr></thead><tbody>{filteredDrivers.map(d=><tr key={d.id}><td><div className="person-cell"><Avatar initials={d.initials}/><span><strong>{d.name}</strong><small>{d.id}</small></span></div></td><td>{d.contact}</td><td>{d.licence}</td><td>{d.experience} years</td><td><Badge tone={StatusTone(d.fatigue)}>{d.fatigue}</Badge></td><td><Badge tone={StatusTone(d.status)}>{d.status}</Badge></td><td><button className="more-button" onClick={()=>notify(`${d.name} · ${d.contact}`)} aria-label={`Details for ${d.name}`}><Icon name="more"/></button>{canManageDrivers && <button type="button" className="more-button remove-row-button" onClick={()=>void removeDriver(d)} aria-label={`Delete ${d.name}`}>Delete</button>}</td></tr>)}</tbody></table></DataPanel>}

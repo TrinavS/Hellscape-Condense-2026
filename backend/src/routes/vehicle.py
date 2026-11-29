@@ -17,7 +17,7 @@ def _location_from(data):
     return [lon, lat]  # GeoJSON is longitude first
 
 @vehicle_bp.post("/add")
-@role_required("ADMIN", "MANAGER", "HR")
+@role_required("ADMIN", "MANAGER")
 def add_vehicle():
     data = request.get_json()
     if not data: return {"status": "failed"}, 400
@@ -84,7 +84,7 @@ def get_vehicles():
     }, 200
 
 @vehicle_bp.delete("/<vehicle_id>")
-@role_required("ADMIN", "MANAGER", "HR")
+@role_required("ADMIN", "MANAGER")
 def delete_vehicle(vehicle_id):
     try:
         vehicle_id = UUID(vehicle_id)
