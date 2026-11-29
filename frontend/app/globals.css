@@ -1170,6 +1170,7 @@ button:disabled {
 }
 
 .schedule-date {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -1210,8 +1211,71 @@ button:disabled {
   font-size: 9px
 }
 
-.schedule-date>.subtle-button {
-  height: 25px
+.schedule-date-picker {
+  position: relative;
+  margin-left: auto
+}
+
+.schedule-date-trigger {
+  min-height: 32px;
+  height: 32px;
+  padding: 0 11px;
+  cursor: pointer
+}
+
+.schedule-date-menu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 7px);
+  right: 0;
+  width: 205px;
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+  box-shadow: 0 10px 28px #162b3a24
+}
+
+.schedule-date-today {
+  padding: 8px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--soft);
+  color: var(--charcoal);
+  text-align: left;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer
+}
+
+.schedule-date-menu label {
+  display: grid;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600
+}
+
+.schedule-date-menu input {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--charcoal);
+  font: inherit;
+  font-size: 11px
+}
+
+.schedule-empty {
+  padding: 18px 6px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5
 }
 
 .schedule-list {

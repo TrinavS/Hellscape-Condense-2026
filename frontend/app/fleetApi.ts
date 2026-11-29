@@ -33,6 +33,8 @@ export type BackendTrip = {
   geometry?: [number, number][];
   route_duration_s?: number | null;
   eta_at?: string | null;
+  started_at?: string | null;
+  completed_at?: string | null;
   route_source?: string | null;
   created_at?: string | null;
 };

@@ -115,6 +115,8 @@ def get_trips():
                 "geometry": trip.route_geometry or [],
                 "route_duration_s": trip.route_duration_s,
                 "eta_at": trip.eta_at.isoformat() if trip.eta_at else None,
+                "started_at": trip.started_at.isoformat() if trip.started_at else None,
+                "completed_at": trip.completed_at.isoformat() if trip.completed_at else None,
                 "route_source": trip.route_source,
                 "created_at": trip.created_at.isoformat() if trip.created_at else None,
             }

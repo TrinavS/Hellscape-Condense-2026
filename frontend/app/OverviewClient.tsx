@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ControlCenter } from "./components/ControlCenter";
 import { FleetTable } from "./components/FleetTable";
 import { Icon } from "./components/Icon";
@@ -9,7 +9,37 @@ import { VehicleDetailsDrawer } from "./components/VehicleDetailsDrawer";
 import { useFleet } from "./providers/FleetProvider";
 import { simulationBaseUrl } from "./lib/constants";
 import type { InsightKind, Vehicle } from "./lib/types";
-import { endDriverBreak, endDriverShift, getOverviewInsights, retryDispatchRequest, startDriverBreak, type OverviewInsights } from "./fleetApi";
+import { endDriverBreak, endDriverShift, getOverviewInsights, retryDispatchRequest, startDriverBreak, type BackendTrip, type OverviewInsights } from "./fleetApi";
+
+function localDateKey(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function parseDateKey(value: string) {
+  return new Date(`${value}T00:00:00`);
+}
+
+function formatTripTime(value: string | null | undefined) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  const parts = new Intl.DateTimeFormat("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true }).formatToParts(date);
+  return {
+    time: `${parts.find(part => part.type === "hour")?.value ?? "—"}:${parts.find(part => part.type === "minute")?.value ?? "—"}`,
+    meridiem: parts.find(part => part.type === "dayPeriod")?.value.toUpperCase() ?? "",
+  };
+}
+
+function tripDateKey(trip: BackendTrip, today: string) {
+  if (trip.status.toUpperCase() === "ONGOING") return today;
+  const date = trip.eta_at || trip.created_at;
+  if (!date) return "";
+  const parsed = new Date(date);
+  return Number.isNaN(parsed.getTime()) ? "" : localDateKey(parsed);
+}
 
 export default function OverviewPage() {
   const { authSession, vehicles, drivers, trips, backendVehicles, backendDrivers, backendTrips, dispatchRequests, setDispatchRequests, backendStatus, overviewPerformance, canManageDrivers, canManageTrips, notify, navigateTo, refreshRequests } = useFleet();
@@ -19,6 +49,40 @@ export default function OverviewPage() {
   const [overviewInsights, setOverviewInsights] = useState<OverviewInsights | null>(null);
   const [insightsLoading, setInsightsLoading] = useState(true);
   const [insightsError, setInsightsError] = useState<string | null>(null);
+  const [todayDateKey, setTodayDateKey] = useState("");
+  const [selectedScheduleDate, setSelectedScheduleDate] = useState("");
+  const [scheduleDateMenuOpen, setScheduleDateMenuOpen] = useState(false);
+  const scheduleDatePickerRef = useRef<HTMLDivElement>(null);
+  const todayDateRef = useRef("");
+
+  useEffect(() => {
+    const syncToday = () => {
+      const nextToday = localDateKey(new Date());
+      const previousToday = todayDateRef.current;
+      todayDateRef.current = nextToday;
+      setTodayDateKey(nextToday);
+      setSelectedScheduleDate(current => !current || current === previousToday ? nextToday : current);
+    };
+    syncToday();
+    const interval = window.setInterval(syncToday, 60000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    if (!scheduleDateMenuOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && !scheduleDatePickerRef.current?.contains(event.target)) setScheduleDateMenuOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setScheduleDateMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [scheduleDateMenuOpen]);
 
   const refreshOverviewInsights = useCallback(async () => {
     try {
@@ -49,9 +113,37 @@ export default function OverviewPage() {
   const dashboardTripsInProgress = liveDataLoaded ? trips.filter(trip => trip.status === "In progress").length : 3;
   const dashboardTripsScheduled = liveDataLoaded ? trips.filter(trip => trip.status === "Scheduled").length : 8;
   const dashboardUtilisation = overviewPerformance?.average ?? (dashboardVehicleCount ? Math.round((liveDataLoaded ? vehicles.filter(vehicle => vehicle.status === "On trip").length : 18) * 100 / dashboardVehicleCount) : 0);
-  const dashboardSchedule = liveDataLoaded
-    ? trips.filter(trip => trip.status !== "Completed").slice(0, 4).map(trip => ({ time: "—", meridiem: "", title: trip.route, desc: `${trip.vehicle} · ${trip.driver}`, tone: trip.status === "In progress" ? "blue" : "teal", tag: trip.status.toUpperCase() }))
-    : [{ time: "10:45", meridiem: "AM", title: "Mysuru → Bengaluru", desc: "Green Mile · Priya Nair", tone: "teal", tag: "ARRIVING" }, { time: "12:15", meridiem: "PM", title: "Bengaluru → Chennai", desc: "Bluebird Express · Arjun M.", tone: "blue", tag: "IN TRANSIT" }, { time: "01:30", meridiem: "PM", title: "Bengaluru → Mangaluru", desc: "Coastal Runner · Meera I.", tone: "amber", tag: "DEPARTING" }, { time: "04:10", meridiem: "PM", title: "Hyderabad → Vijayawada", desc: "Sunrise Haul · Karan Singh", tone: "blue", tag: "IN TRANSIT" }];
+  const dashboardSchedule = backendTrips
+    .filter(trip => ["DRAFT", "ONGOING"].includes(trip.status.toUpperCase()))
+    .map(trip => {
+      const eta = trip.eta_at ? new Date(trip.eta_at) : null;
+      const created = trip.created_at ? new Date(trip.created_at) : null;
+      const sortTime = eta && !Number.isNaN(eta.getTime()) ? eta.getTime() : created && !Number.isNaN(created.getTime()) ? created.getTime() : 0;
+      const mappedTrip = trips.find(item => item.id === trip.trip_id);
+      const pointLabel = (point: BackendTrip["pickup"]) => point.label || `${point.lat.toFixed(3)}, ${point.lon.toFixed(3)}`;
+      const time = formatTripTime(trip.eta_at);
+      const ongoing = trip.status.toUpperCase() === "ONGOING";
+      return {
+        id: trip.trip_id,
+        dateKey: tripDateKey(trip, todayDateKey),
+        time: time?.time ?? (ongoing ? "Now" : "—"),
+        meridiem: time?.meridiem ?? "",
+        title: mappedTrip?.route ?? `${pointLabel(trip.pickup)} → ${pointLabel(trip.drop)}`,
+        desc: `${mappedTrip?.vehicle ?? trip.vehicle_id} · ${mappedTrip?.driver ?? "Driver not assigned"}`,
+        tone: ongoing ? "blue" : "teal",
+        tag: ongoing ? "IN TRANSIT" : "SCHEDULED",
+        sortTime,
+      };
+    })
+    .filter(trip => trip.dateKey === selectedScheduleDate)
+    .sort((left, right) => left.sortTime - right.sortTime)
+    .slice(0, 4);
+  const todayDate = todayDateKey ? parseDateKey(todayDateKey) : null;
+  const selectedDate = selectedScheduleDate ? parseDateKey(selectedScheduleDate) : null;
+  const selectedDateLabel = selectedDate
+    ? new Intl.DateTimeFormat("en-IN", { month: "short", day: "numeric" }).format(selectedDate)
+    : "Select date";
+  const isScheduleToday = Boolean(selectedScheduleDate && selectedScheduleDate === todayDateKey);
 
   const insightLoadLabel = insightsLoading ? "Loading backend data…" : insightsError ? "Backend data unavailable" : null;
   const fatigueShortcut = insightLoadLabel ?? (overviewInsights?.fatigue.summary.tracked_count
@@ -69,7 +161,7 @@ export default function OverviewPage() {
   return <>
     <div className="page-heading">
       <div>
-        <div className="eyebrow"><span className="eyebrow-line" />SATURDAY, NOVEMBER 28, 2026</div>
+        <div className="eyebrow"><span className="eyebrow-line" />{todayDate ? new Intl.DateTimeFormat("en-IN", { weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(todayDate).toUpperCase() : "LOADING DATE"}</div>
         <h1>Control center</h1>
         <p>Live work, queued assignments, blocked requests and fleet alerts.</p>
       </div>
@@ -98,9 +190,31 @@ export default function OverviewPage() {
         <div className="overview-map-footer"><span>{backendVehicles.length} saved vehicles</span><span>{activeMapRouteCount} active routes</span><button type="button" onClick={() => navigateTo("Live map")}>Open interactive map <Icon name="arrow" size={14} /></button></div>
       </section>
       <section className="panel schedule-panel">
-        <div className="panel-heading"><div><div className="panel-title">Today&apos;s schedule</div><p>Upcoming arrivals and departures</p></div><button className="more-button" aria-label="Schedule options" onClick={() => navigateTo("Trips")}><Icon name="more" /></button></div>
-        <div className="schedule-date"><span className="calendar-day">28</span><span><strong>Saturday</strong><small>November 2026</small></span><button className="subtle-button">Today <Icon name="down" size={14} /></button></div>
-        <div className="schedule-list">{dashboardSchedule.map((x, index) => <div className="schedule-item" key={`${x.time}-${index}`}><div className="schedule-time">{x.time}<small>{x.meridiem}</small></div><div className={`schedule-rail rail-${x.tone}`}><i /></div><div className="schedule-info"><div><strong>{x.title}</strong><span className={`schedule-tag tag-${x.tone}`}>{x.tag}</span></div><p>{x.desc}</p></div></div>)}</div>
+        <div className="panel-heading"><div><div className="panel-title">{isScheduleToday ? "Today’s schedule" : "Trip schedule"}</div><p>{isScheduleToday ? "Upcoming arrivals and departures" : "Trips scheduled for this date"}</p></div><button className="more-button" aria-label="Schedule options" onClick={() => navigateTo("Trips")}><Icon name="more" /></button></div>
+        <div className="schedule-date">
+          <span className="calendar-day">{selectedDate?.getDate() ?? "—"}</span>
+          <span><strong>{selectedDate ? new Intl.DateTimeFormat("en-IN", { weekday: "long" }).format(selectedDate) : "Loading date…"}</strong><small>{selectedDate ? new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric" }).format(selectedDate) : ""}</small></span>
+          <div className="schedule-date-picker" ref={scheduleDatePickerRef}>
+            <button type="button" className="subtle-button schedule-date-trigger" aria-haspopup="dialog" aria-expanded={scheduleDateMenuOpen} onClick={() => setScheduleDateMenuOpen(open => !open)}>{isScheduleToday ? "Today" : selectedDateLabel} <Icon name="down" size={14} /></button>
+            {scheduleDateMenuOpen && <div className="schedule-date-menu" role="dialog" aria-label="Choose schedule date">
+              <button type="button" className="schedule-date-today" onClick={() => { if (todayDateKey) setSelectedScheduleDate(todayDateKey); setScheduleDateMenuOpen(false); }}>Go to today</button>
+              <label>Choose date<input type="date" value={selectedScheduleDate} onChange={event => { setSelectedScheduleDate(event.target.value); setScheduleDateMenuOpen(false); }} /></label>
+            </div>}
+          </div>
+        </div>
+        <div className="schedule-list" aria-live="polite">
+          {!selectedScheduleDate || (backendStatus === "connecting" && !backendTrips.length)
+            ? <div className="schedule-empty">Loading trip schedule…</div>
+            : backendStatus === "offline" || (backendStatus === "partial" && !backendTrips.length)
+              ? <div className="schedule-empty">Schedule data is unavailable while the backend is disconnected.</div>
+              : dashboardSchedule.length
+                ? dashboardSchedule.map(item => <div className="schedule-item" key={item.id}>
+                  <div className="schedule-time">{item.time}<small>{item.meridiem}</small></div>
+                  <div className={`schedule-rail rail-${item.tone}`}><i /></div>
+                  <div className="schedule-info"><div><strong>{item.title}</strong><span className={`schedule-tag tag-${item.tone}`}>{item.tag}</span></div><p>{item.desc}</p></div>
+                </div>)
+                : <div className="schedule-empty">No scheduled or in-transit trips for {selectedDate ? new Intl.DateTimeFormat("en-IN", { month: "short", day: "numeric" }).format(selectedDate) : "this date"}.</div>}
+        </div>
         <button className="schedule-link" onClick={() => navigateTo("Trips")}>View trip schedule <Icon name="arrow" size={15} /></button>
       </section>
     </div>
