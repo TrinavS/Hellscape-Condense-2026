@@ -10,6 +10,7 @@ from mongoengine import (
     EmbeddedDocumentListField,
     FloatField,
     IntField,
+    ListField,
     StringField,
     UUIDField,
     ValidationError,
@@ -33,6 +34,7 @@ def _now():
 class GeoPoint(EmbeddedDocument):
     lat = FloatField(required=True, min_value=-90, max_value=90)
     lon = FloatField(required=True, min_value=-180, max_value=180)
+    label = StringField()
 
 
 class PlannedStop(EmbeddedDocument):
@@ -41,6 +43,7 @@ class PlannedStop(EmbeddedDocument):
     lat = FloatField(required=True)
     lon = FloatField(required=True)
     cumulative_km = FloatField(required=True, min_value=0)
+    label = StringField()
 
 
 class Trip(Document):
@@ -61,6 +64,10 @@ class Trip(Document):
     drop: GeoPoint = EmbeddedDocumentField(GeoPoint, required=True)
     stops: list[PlannedStop] = EmbeddedDocumentListField(PlannedStop)
     route_total_km: float = FloatField(min_value=0, default=0.0)
+    route_geometry = ListField(ListField(FloatField()), default=list)
+    route_duration_s = FloatField(min_value=0)
+    eta_at: Optional[dt.datetime] = DateTimeField()
+    route_source = StringField()
     reserved: bool = BooleanField(default=False)
 
     historical_mileage_km: float = FloatField(min_value=0, default=0.0)
@@ -92,6 +99,7 @@ class Trip(Document):
                     lat=s["lat"],
                     lon=s["lon"],
                     cumulative_km=s["cumulative_km"],
+                    label=s.get("label"),
                 )
                 for idx, s in enumerate(route["stops"])
                 if s["request_id"] == req.request_id
@@ -102,10 +110,14 @@ class Trip(Document):
                 driver_id=a["driver_id"],
                 priority=req.priority,
                 weight=req.weight,
-                pickup=GeoPoint(lat=req.pickup_lat, lon=req.pickup_lon),
-                drop=GeoPoint(lat=req.drop_lat, lon=req.drop_lon),
+                pickup=GeoPoint(lat=req.pickup_lat, lon=req.pickup_lon, label=route.get("labels", {}).get(f"{req.pickup_lat:.6f},{req.pickup_lon:.6f}")),
+                drop=GeoPoint(lat=req.drop_lat, lon=req.drop_lon, label=route.get("labels", {}).get(f"{req.drop_lat:.6f},{req.drop_lon:.6f}")),
                 stops=stops,
-                route_total_km=route["total_km"],
+                route_total_km=route.get("distance_m", route["total_km"] * 1000) / 1000,
+                route_geometry=route.get("geometry", []),
+                route_duration_s=route.get("duration_s"),
+                eta_at=(_now() + dt.timedelta(seconds=route["duration_s"])) if route.get("duration_s") is not None else None,
+                route_source=route.get("source"),
                 reserved=result["reserved"],
             ))
         return trips

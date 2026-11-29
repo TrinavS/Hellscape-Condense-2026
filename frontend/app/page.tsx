@@ -85,14 +85,14 @@ function toTrip(trip: BackendTrip, vehicles: Vehicle[], drivers: Driver[]): Trip
   const vehicle = vehicles.find(item => item.id === trip.vehicle_id);
   const driver = drivers.find(item => item.id === trip.driver_id);
   const status = ({ DRAFT: "Scheduled", ONGOING: "In progress", COMPLETED: "Completed" } as Record<string, Trip["status"]>)[trip.status.toUpperCase()] ?? "Scheduled";
-  const point = (value: { lat: number; lon: number }) => `${value.lat.toFixed(2)}, ${value.lon.toFixed(2)}`;
+  const point = (value: { lat: number; lon: number; label?: string }) => value.label || `${value.lat.toFixed(4)}, ${value.lon.toFixed(4)}`;
   return {
     id: trip.trip_id,
     vehicle: vehicle?.name ?? trip.vehicle_id,
     route: `${point(trip.pickup)} → ${point(trip.drop)}`,
     driver: driver?.name ?? "Unassigned",
     status,
-    eta: "To be confirmed",
+    eta: trip.eta_at ? new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(trip.eta_at)) : "To be confirmed",
     distance: `${new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 }).format(trip.route_total_km)} km`,
     fuel: vehicle?.level == null ? "—" : `${vehicle.level}%`,
     serviceDate: trip.created_at?.slice(0, 10) ?? new Date().toISOString().slice(0, 10),
@@ -253,8 +253,8 @@ export default function Home() {
         payload: {
           vehicles: backendVehicles.map(({ vehicle_id, vehicle_model, status, location }) => ({ vehicle_id, vehicle_model, status, location })),
           drivers: backendDrivers.map(({ driver_id, name }) => ({ driver_id, name })),
-          trips: backendTrips.map(({ trip_id, vehicle_id, driver_id, status, weight, pickup, drop, stops, route_total_km }) => ({
-            trip_id, vehicle_id, driver_id, status, weight, pickup, drop, stops, route_total_km,
+          trips: backendTrips.map(({ trip_id, vehicle_id, driver_id, status, weight, pickup, drop, stops, route_total_km, geometry, route_duration_s, eta_at, route_source }) => ({
+            trip_id, vehicle_id, driver_id, status, weight, pickup, drop, stops, route_total_km, geometry, route_duration_s, eta_at, route_source,
           })),
         },
       }, new URL(simulationBaseUrl).origin);
@@ -440,7 +440,11 @@ export default function Home() {
           pickup: payload.pickup,
           drop: payload.drop,
           stops: plannedStops,
-          route_total_km: route?.total_km ?? 0,
+          route_total_km: route?.distance_m ? route.distance_m / 1000 : route?.total_km ?? 0,
+          geometry: route?.geometry ?? [],
+          route_duration_s: route?.duration_s ?? null,
+          eta_at: route?.duration_s ? new Date(Date.now() + route.duration_s * 1000).toISOString() : null,
+          route_source: route?.source ?? null,
         }, ...prev]);
         setEngineReady(true);
         try {

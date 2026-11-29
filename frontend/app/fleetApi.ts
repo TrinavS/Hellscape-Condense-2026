@@ -26,8 +26,12 @@ export type BackendTrip = {
   weight: number;
   pickup: { lat: number; lon: number };
   drop: { lat: number; lon: number };
-  stops?: { sequence: number; type: "PICKUP" | "DROPOFF"; lat: number; lon: number; cumulative_km: number }[];
+  stops?: { sequence: number; type: "PICKUP" | "DROPOFF"; lat: number; lon: number; cumulative_km: number; label?: string }[];
   route_total_km: number;
+  geometry?: [number, number][];
+  route_duration_s?: number | null;
+  eta_at?: string | null;
+  route_source?: string | null;
   created_at?: string | null;
 };
 
@@ -52,7 +56,12 @@ export type AssignmentResponse = {
     vehicle_id: string;
     driver_id: string;
     total_km: number;
-    stops: { request_id: string; type: "PICKUP" | "DROPOFF"; lat: number; lon: number; cumulative_km: number }[];
+    stops: { request_id: string; type: "PICKUP" | "DROPOFF"; lat: number; lon: number; cumulative_km: number; label?: string }[];
+    geometry?: [number, number][];
+    distance_m?: number;
+    duration_s?: number;
+    source?: string;
+    labels?: Record<string, string>;
   }[];
   unassigned: { request_id: string; reason: string }[];
 };

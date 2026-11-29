@@ -312,6 +312,7 @@ function applyBackendFleet(payload) {
       const bActive = String(b.status).toUpperCase() === "ONGOING" ? 0 : 1;
       return aActive - bActive;
     })[0];
+    const tripWithRoadGeometry = vehicleTrips.find((trip) => Array.isArray(trip.geometry) && trip.geometry.length > 1);
     const sequencedStops = vehicleTrips.flatMap((trip) => Array.isArray(trip.stops)
       ? trip.stops.map((stop) => ({ point: validBackendPoint(stop), cumulativeKm: Number(stop.cumulative_km) }))
           .filter((stop) => stop.point && Number.isFinite(stop.cumulativeKm))
@@ -329,24 +330,33 @@ function applyBackendFleet(payload) {
       || Math.abs(point.lat - orderedPoints[index - 1].lat) > 0.000001
       || Math.abs(point.lng - orderedPoints[index - 1].lng) > 0.000001);
     if (routePoints.length < 2) return [];
-    const metrics = pathMetrics(routePoints.map((point) => [point.lng, point.lat]));
+    const stopMetrics = pathMetrics(routePoints.map((point) => [point.lng, point.lat]));
+    const metrics = tripWithRoadGeometry ? pathMetrics(tripWithRoadGeometry.geometry) : stopMetrics;
     const start = routePoints[0];
     const end = routePoints[routePoints.length - 1];
     const status = vehicleTrips.some((trip) => String(trip.status).toUpperCase() === "ONGOING") ? "ONGOING" : "DRAFT";
     const driverId = preferredTrip?.driver_id ? String(preferredTrip.driver_id) : null;
     const totalKm = Math.max(0, ...vehicleTrips.map((trip) => Number(trip.route_total_km) || 0));
     const loadTons = vehicleTrips.reduce((sum, trip) => sum + (Number(trip.weight) || 0) / 1000, 0);
-    const name = String(vehicle.vehicle_model || vehicleId) + " planned route: "
-      + start.lat.toFixed(3) + ", " + start.lng.toFixed(3) + " → "
-      + end.lat.toFixed(3) + ", " + end.lng.toFixed(3);
+    const firstStop = sequencedStops[0]?.point;
+    const lastStop = sequencedStops.at(-1)?.point;
+    const labelFor = (point) => {
+      if (!point) return "Location unavailable";
+      const match = vehicleTrips.flatMap((trip) => [trip.pickup, trip.drop]).find((candidate) => candidate
+        && Math.abs(Number(candidate.lat) - point.lat) < 0.00001
+        && Math.abs(Number(candidate.lon) - point.lng) < 0.00001 && candidate.label);
+      return match?.label || point.lat.toFixed(3) + ", " + point.lng.toFixed(3);
+    };
+    const name = String(vehicle.vehicle_model || vehicleId) + ": " + labelFor(firstStop || start) + " → " + labelFor(lastStop || end);
     const route = {
       id: vehicleId,
       name,
       cityId: nearestGraphNode(start)?.cityId ?? INTERCITY_CITY_ID,
-      source: "Backend planned stops",
+      source: tripWithRoadGeometry.route_source || "Backend planned stops",
       coordinates: metrics.coordinates,
-      distance_m: totalKm > 0 ? totalKm * 1000 : metrics.distanceM,
-      duration_s: 0,
+      distance_m: tripWithRoadGeometry.route_total_km > 0 ? tripWithRoadGeometry.route_total_km * 1000 : (totalKm > 0 ? totalKm * 1000 : metrics.distanceM),
+      duration_s: Number(tripWithRoadGeometry?.route_duration_s) || 0,
+      eta_at: tripWithRoadGeometry?.eta_at || null,
       tripStatus: status,
       vehicleId,
       tripIds: vehicleTrips.map((trip) => String(trip.trip_id)),
@@ -404,6 +414,7 @@ function applyBackendFleet(payload) {
       backendControlled: true,
       backendPosition,
       tripStatus: route?.tripStatus || null,
+      etaAt: route?.eta_at || null,
     };
   });
   const firstSnapshot = !state.backendDataReceived;
@@ -835,7 +846,7 @@ function drawSimulationRoutes(p) {
     ctx.save();
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
-    ctx.setLineDash(route.source === "Synthetic graph fallback" ? [3, 6] : [7, 6]);
+    ctx.setLineDash(route.source === "Synthetic graph fallback" ? [3, 6] : route.source === "OpenRouteService" ? [] : [7, 6]);
     ctx.beginPath();
     points.forEach((point, index) => index === 0 ? ctx.moveTo(point.x, point.y) : ctx.lineTo(point.x, point.y));
     ctx.strokeStyle = "rgba(8, 18, 32, 0.82)";
@@ -1519,6 +1530,7 @@ function refreshBackendFleetPanel() {
     const progress = selectedTruck.distanceM > 0
       ? Math.max(0, Math.min(100, Math.round((selectedTruck.progressM / selectedTruck.distanceM) * 100)))
       : 0;
+    const etaText = selectedTruck.etaAt ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(selectedTruck.etaAt)) : "Not available";
     const progressText = selectedTruck.tripStatus === "DRAFT"
       ? "Planned; movement telemetry is not reported"
       : selectedTruck.tripStatus === "ONGOING"
@@ -1530,7 +1542,7 @@ function refreshBackendFleetPanel() {
       + '<div class="selected-truck-route"><span>Assigned trip</span><strong>' + escapeHtml(selectedTruck.routeName) + '</strong><small>'
       + escapeHtml(selectedTruck.driver) + ' · ' + selectedTruck.loadTons.toFixed(1) + ' t cargo</small></div>'
       + '<div class="selected-truck-stats"><div><span>Speed</span><strong>Not reported</strong></div><div><span>Planned distance</span><strong>'
-      + escapeHtml(remainingText) + '</strong></div><div><span>ETA</span><strong>Not reported</strong></div><div><span>Fuel</span><strong>Not reported</strong></div></div>'
+      + escapeHtml(remainingText) + '</strong></div><div><span>ETA</span><strong>' + escapeHtml(etaText) + '</strong></div><div><span>Fuel</span><strong>Not reported</strong></div></div>'
       + '<div class="selected-truck-location"><span>Saved location</span><code>' + escapeHtml(positionText) + '</code></div>'
       + '<div class="selected-truck-progress"><i style="width:' + progress + '%"></i></div><small class="backend-progress-label">'
       + escapeHtml(progressText) + '</small>';
@@ -2432,7 +2444,7 @@ function init() {
     if (panelTitles[1]) panelTitles[1].textContent = "Selected vehicle";
     if (panelTitles[2]) panelTitles[2].textContent = "Fleet activity";
     const legend = document.querySelector(".legend");
-    if (legend) legend.innerHTML = '<span><i class="truck-dot truck-moving"></i>On trip</span><span><i class="truck-dot truck-delayed"></i>Scheduled</span><span><i class="line line-live-route"></i>Planned stops</span>';
+    if (legend) legend.innerHTML = '<span><i class="truck-dot truck-moving"></i>On trip</span><span><i class="truck-dot truck-delayed"></i>Scheduled</span><span><i class="line line-live-route"></i>Road route when ORS is available</span>';
     window.addEventListener("message", receiveBackendFleet);
     state.backendControlled = true;
     state.simulationRunning = false;
@@ -2444,7 +2456,7 @@ function init() {
     $("map-hint").textContent = "Waiting for backend fleet data.";
     setMapStatus("BACKEND MAP", "live");
     refreshFleetPanel();
-    showStatus("Waiting for saved backend vehicles and trip routes.", "info");
+    showStatus("Waiting for saved backend vehicles and ORS road routes.", "info");
   } else {
     setMapStatus("LOADING MAP", "live");
     showStatus("Loading live map tiles and road routes for the simulated fleet.", "info");

@@ -419,6 +419,7 @@ def _run_engine(candidates: list[dict], drivers_docs: list[dict],
         for r in plan.routes:
             doc = vehicle_by_eid[r.vehicle_id]
             cur_lat, cur_lon = _coords(doc)  # type: ignore[misc]
+            route_start = {"lat": cur_lat, "lon": cur_lon}
             cumulative = 0.0
             stops = []
             for s in r.stops:
@@ -441,6 +442,7 @@ def _run_engine(candidates: list[dict], drivers_docs: list[dict],
             routes.append({
                 "vehicle_id": str(doc["_id"]),
                 "driver_id": str(driver_doc["_id"]),
+                "start": route_start,
                 "stops": stops,
                 "total_km": round(cumulative, 3),
             })

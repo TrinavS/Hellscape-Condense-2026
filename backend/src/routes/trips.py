@@ -8,6 +8,7 @@ from ..utils.permissions import role_required
 from ..services import fleet_engine_service as fleet
 from ..models.trip import Trip
 from ..services.fleet_engine_service import release_driver_if_idle, release_vehicle
+from ..services.ors_service import directions as ors_directions, reverse_geocode
 
 log = logging.getLogger(__name__)
 
@@ -16,6 +17,37 @@ trips_bp = Blueprint("trips", __name__, url_prefix="/api/trip")
 
 def _fail(message: str, code: int, **extra):
     return jsonify({"status": "failed", "message": message, **extra}), code
+
+
+def _add_ors_data(routes):
+    """Attach road routes and cached place labels; ORS outages don't block dispatch."""
+    for route in routes:
+        points = []
+        start = route.get("start")
+        if start and start.get("lat") is not None and start.get("lon") is not None:
+            points.append((float(start["lat"]), float(start["lon"])))
+        points.extend((float(stop["lat"]), float(stop["lon"])) for stop in route.get("stops", []))
+        try:
+            road_route = ors_directions(points)
+            if road_route:
+                route["geometry"] = road_route["coordinates"]
+                route["distance_m"] = road_route["distance_m"]
+                route["duration_s"] = road_route["duration_s"]
+                route["source"] = road_route["source"]
+        except Exception as exc:
+            log.warning("ORS directions unavailable for vehicle %s: %s", route.get("vehicle_id"), exc)
+
+        labels = route.setdefault("labels", {})
+        for stop in route.get("stops", []):
+            lat, lon = float(stop["lat"]), float(stop["lon"])
+            key = f"{lat:.6f},{lon:.6f}"
+            try:
+                label = reverse_geocode(round(lat, 6), round(lon, 6))
+                if label:
+                    labels[key] = label
+                    stop["label"] = label
+            except Exception as exc:
+                log.warning("ORS reverse geocoding unavailable for stop %s: %s", key, exc)
 
 
 @trips_bp.route("/", methods=["GET"])
@@ -32,8 +64,8 @@ def get_trips():
                 "driver_id": trip.driver_id,
                 "status": trip.status,
                 "weight": trip.weight,
-                "pickup": {"lat": trip.pickup.lat, "lon": trip.pickup.lon},
-                "drop": {"lat": trip.drop.lat, "lon": trip.drop.lon},
+                "pickup": {"lat": trip.pickup.lat, "lon": trip.pickup.lon, "label": trip.pickup.label},
+                "drop": {"lat": trip.drop.lat, "lon": trip.drop.lon, "label": trip.drop.label},
                 "stops": [
                     {
                         "sequence": stop.sequence,
@@ -41,10 +73,15 @@ def get_trips():
                         "lat": stop.lat,
                         "lon": stop.lon,
                         "cumulative_km": stop.cumulative_km,
+                        "label": stop.label,
                     }
                     for stop in (trip.stops or [])
                 ],
                 "route_total_km": trip.route_total_km,
+                "geometry": trip.route_geometry or [],
+                "route_duration_s": trip.route_duration_s,
+                "eta_at": trip.eta_at.isoformat() if trip.eta_at else None,
+                "route_source": trip.route_source,
                 "created_at": trip.created_at.isoformat() if trip.created_at else None,
             }
             for trip in trips
@@ -83,6 +120,7 @@ def assign_trip():
 
     try:
         result = fleet.assign(payload, reserve=reserve)
+        _add_ors_data(result.get("routes", []))
     except fleet.DispatchInputError as exc:
         return _fail(str(exc), 400)
     except fleet.ReservationConflictError as exc:
