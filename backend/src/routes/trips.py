@@ -1,5 +1,6 @@
 import logging
 import uuid 
+import copy
 from flask import Blueprint, jsonify, request
 from pymongo.errors import PyMongoError
 
@@ -8,7 +9,7 @@ from ..utils.permissions import role_required
 from ..services import fleet_engine_service as fleet
 from ..models.trip import Trip
 from ..services.fleet_engine_service import release_driver_if_idle, release_vehicle
-from ..services.ors_service import directions as ors_directions, reverse_geocode
+from ..services.ors_service import directions as ors_directions, geocode_place, reverse_geocode, ORSError
 from ..models.dispatch_request import DispatchRequest
 from ..services.dispatch_service import enqueue_dispatch
 
@@ -21,7 +22,37 @@ def _fail(message: str, code: int, **extra):
     return jsonify({"status": "failed", "message": message, **extra}), code
 
 
-def _add_ors_data(routes):
+def _resolve_named_locations(payload):
+    """Replace place-name endpoints with ORS coordinates before engine validation."""
+    normalized = copy.deepcopy(payload)
+    raw_requests = normalized.get("requests") if isinstance(normalized, dict) else None
+    items = raw_requests if isinstance(raw_requests, list) else [normalized]
+    labels = {}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        for field in ("pickup", "drop"):
+            point = item.get(field)
+            if isinstance(point, str):
+                place = point
+                resolved = geocode_place(place)
+                item[field] = {"lat": resolved["lat"], "lon": resolved["lon"]}
+            elif isinstance(point, dict) and not (point.get("lat") is not None and point.get("lon") is not None):
+                place = point.get("place") or point.get("name") or point.get("address")
+                if place:
+                    resolved = geocode_place(place)
+                    item[field] = {"lat": resolved["lat"], "lon": resolved["lon"]}
+                else:
+                    continue
+            elif isinstance(point, dict):
+                continue
+            else:
+                continue
+            labels[f"{resolved['lat']:.6f},{resolved['lon']:.6f}"] = resolved["label"]
+    return normalized, labels
+
+
+def _add_ors_data(routes, input_labels=None):
     """Attach road routes and cached place labels; ORS outages don't block dispatch."""
     for route in routes:
         points = []
@@ -40,13 +71,14 @@ def _add_ors_data(routes):
             log.warning("ORS directions unavailable for vehicle %s: %s", route.get("vehicle_id"), exc)
 
         labels = route.setdefault("labels", {})
+        labels.update(input_labels or {})
         for stop in route.get("stops", []):
             lat, lon = float(stop["lat"]), float(stop["lon"])
             key = f"{lat:.6f},{lon:.6f}"
             try:
                 label = reverse_geocode(round(lat, 6), round(lon, 6))
                 if label:
-                    labels[key] = label
+                    labels.setdefault(key, label)
                     stop["label"] = label
             except Exception as exc:
                 log.warning("ORS reverse geocoding unavailable for stop %s: %s", key, exc)
@@ -115,6 +147,7 @@ def get_dispatch_requests():
 def receive_dispatch_requests():
     payload = request.get_json(silent=True)
     try:
+        payload, labels = _resolve_named_locations(payload)
         parsed = fleet.parse_requests(payload)
         for item in parsed:
             if DispatchRequest.objects(request_id=item.request_id).first():
@@ -123,6 +156,8 @@ def receive_dispatch_requests():
             request_id=item.request_id, weight=item.weight,
             pickup_lat=item.pickup_lat, pickup_lon=item.pickup_lon,
             drop_lat=item.drop_lat, drop_lon=item.drop_lon, priority=item.priority,
+            pickup_label=labels.get(f"{item.pickup_lat:.6f},{item.pickup_lon:.6f}"),
+            drop_label=labels.get(f"{item.drop_lat:.6f},{item.drop_lon:.6f}"),
         ) for item in parsed]
         for doc in docs:
             doc.save()
@@ -131,6 +166,8 @@ def receive_dispatch_requests():
                         "request_ids": [doc.request_id for doc in docs]}), 202
     except fleet.DispatchInputError as exc:
         return _fail(str(exc), 400)
+    except ORSError as exc:
+        return _fail(str(exc), 422)
     except Exception:
         log.exception("failed to receive dispatch request")
         return _fail("Could not accept dispatch request", 500)
@@ -197,10 +234,13 @@ def assign_trip():
         reserve = request.args["reserve"].strip().lower() not in ("0", "false", "no")
 
     try:
+        payload, place_labels = _resolve_named_locations(payload)
         result = fleet.assign(payload, reserve=reserve)
-        _add_ors_data(result.get("routes", []))
+        _add_ors_data(result.get("routes", []), place_labels)
     except fleet.DispatchInputError as exc:
         return _fail(str(exc), 400)
+    except ORSError as exc:
+        return _fail(str(exc), 422)
     except fleet.ReservationConflictError as exc:
         return _fail(str(exc), 409)
     except fleet.EngineUnavailableError as exc:

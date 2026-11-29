@@ -74,6 +74,12 @@ def dispatch_pending():
             unassigned = {item["request_id"]: item["reason"] for item in result["unassigned"]}
             if result["reserved"] and result["assignments"]:
                 trips = Trip.from_result(result, fleet.parse_requests(payload))
+                labels_by_id = {item.request_id: item for item in pending}
+                for trip in trips:
+                    source = labels_by_id.get(trip.request_id)
+                    if source:
+                        trip.pickup.label = source.pickup_label
+                        trip.drop.label = source.drop_label
                 saved = []
                 try:
                     for trip in trips:

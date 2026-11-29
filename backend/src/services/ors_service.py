@@ -68,6 +68,27 @@ def directions(points):
         raise ORSError("ORS returned an invalid directions response") from exc
 
 
+@lru_cache(maxsize=2048)
+def geocode_place(text):
+    """Resolve a place/address name to its best-match WGS84 coordinate."""
+    if not ORS_API_KEY:
+        raise ORSError("Place-name lookup requires OPENROUTESERVICE_API_KEY")
+    name = str(text or "").strip()
+    if not name:
+        raise ORSError("Enter a place name")
+    query = urlencode({"text": name, "size": 1})
+    payload = _request_json(f"{ORS_GEOCODING_URL}/search?{query}")
+    try:
+        feature = payload["features"][0]
+        lon, lat = feature["geometry"]["coordinates"][:2]
+        label = feature["properties"].get("label") or feature["properties"].get("name") or name
+        if not (-90 <= float(lat) <= 90 and -180 <= float(lon) <= 180):
+            raise ValueError("invalid coordinate")
+        return {"lat": float(lat), "lon": float(lon), "label": str(label)}
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        raise ORSError(f"Could not find a location matching '{name}'") from exc
+
+
 @lru_cache(maxsize=4096)
 def reverse_geocode(lat, lon):
     """Return a nearby human-readable place label for a WGS84 coordinate."""

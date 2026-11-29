@@ -33,11 +33,11 @@ Allowed vehicle statuses: `AVAILABLE`, `ON_TRIP`, `ON_DELIVERY`, `MAINTENANCE`. 
   "request": {
     "request_id": "order-123",
     "weight": 1200,
-    "pickup": { "lat": 12.9716, "lon": 77.5946 },
-    "drop": { "lat": 13.0827, "lon": 80.2707 },
+    "pickup": { "place": "Indiranagar, Bengaluru" },
+    "drop": { "place": "Chennai Central" },
     "priority": "HIGH"
   }
 }
 ```
 
-Requests are collected during `DISPATCH_BATCH_WINDOW_SECONDS` (default 2 seconds), then assigned together. HTTP ingestion is available at authenticated `POST /api/trip/requests` with the request object directly or `{ "requests": [...] }`.
+Requests are collected during `DISPATCH_BATCH_WINDOW_SECONDS` (default 2 seconds), then assigned together. Place-name endpoints are geocoded by ORS before dispatch. Kafka requests may use the same `place` fields or decimal-coordinate objects. HTTP ingestion is available at authenticated `POST /api/trip/requests` with the request object directly or `{ "requests": [...] }`.

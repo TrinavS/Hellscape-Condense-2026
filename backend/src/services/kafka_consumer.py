@@ -160,7 +160,17 @@ def handle_vehicle_telemetry(record: KafkaRecord) -> None:
     if payload.get("event_type") == "dispatch.request":
         from .fleet_engine_service import parse_requests
         from .dispatch_service import enqueue_dispatch
-        parsed = parse_requests({"requests": [payload.get("request", payload)]})
+        from .ors_service import geocode_place
+        request_payload = dict(payload.get("request", payload))
+        place_labels = {}
+        for field in ("pickup", "drop"):
+            point = request_payload.get(field)
+            place = point if isinstance(point, str) else (point.get("place") or point.get("name") or point.get("address") if isinstance(point, dict) else None)
+            if place:
+                resolved = geocode_place(place)
+                request_payload[field] = {"lat": resolved["lat"], "lon": resolved["lon"]}
+                place_labels[f"{resolved['lat']:.6f},{resolved['lon']:.6f}"] = resolved["label"]
+        parsed = parse_requests({"requests": [request_payload]})
         item = parsed[0]
         existing = DispatchRequest.objects(request_id=item.request_id).first()
         if existing:
@@ -170,6 +180,8 @@ def handle_vehicle_telemetry(record: KafkaRecord) -> None:
             request_id=item.request_id, weight=item.weight,
             pickup_lat=item.pickup_lat, pickup_lon=item.pickup_lon,
             drop_lat=item.drop_lat, drop_lon=item.drop_lon, priority=item.priority,
+            pickup_label=place_labels.get(f"{item.pickup_lat:.6f},{item.pickup_lon:.6f}"),
+            drop_label=place_labels.get(f"{item.drop_lat:.6f},{item.drop_lon:.6f}"),
         ).save()
         enqueue_dispatch()
         log.info("accepted dispatch request_id=%s from Kafka", item.request_id)

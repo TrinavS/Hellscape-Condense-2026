@@ -409,8 +409,8 @@ export default function Home() {
       const payload = {
         request_id: requestId,
         weight: Number(data.get("weight")),
-        pickup: { lat: Number(data.get("pickup_lat")), lon: Number(data.get("pickup_lon")) },
-        drop: { lat: Number(data.get("drop_lat")), lon: Number(data.get("drop_lon")) },
+        pickup: { place: String(data.get("pickup_place") || "").trim() },
+        drop: { place: String(data.get("drop_place") || "").trim() },
         priority: String(data.get("priority") || "MEDIUM"),
       };
       try {
@@ -424,7 +424,7 @@ export default function Home() {
         const newTrip: Trip = {
           id: tripId,
           vehicle: assignedVehicle?.name ?? assignment.vehicle_id,
-          route: `${payload.pickup.lat.toFixed(2)}, ${payload.pickup.lon.toFixed(2)} → ${payload.drop.lat.toFixed(2)}, ${payload.drop.lon.toFixed(2)}`,
+          route: `${payload.pickup.place} → ${payload.drop.place}`,
           driver: assignedDriver?.name ?? assignment.driver_id,
           status: "Scheduled",
           eta: "To be confirmed",
@@ -436,14 +436,17 @@ export default function Home() {
         const plannedStops = (route?.stops ?? [])
           .filter(stop => stop.request_id === requestId)
           .map((stop, sequence) => ({ sequence, type: stop.type, lat: stop.lat, lon: stop.lon, cumulative_km: stop.cumulative_km }));
+        const resolvedPickup = route?.stops.find(stop => stop.request_id === requestId && stop.type === "PICKUP");
+        const resolvedDrop = route?.stops.find(stop => stop.request_id === requestId && stop.type === "DROPOFF");
+        if (!resolvedPickup || !resolvedDrop) throw new Error("The backend did not return resolved pickup and drop coordinates.");
         setBackendTrips(prev => [{
           trip_id: tripId,
           vehicle_id: assignment.vehicle_id,
           driver_id: assignment.driver_id,
           status: "DRAFT",
           weight: payload.weight,
-          pickup: payload.pickup,
-          drop: payload.drop,
+          pickup: { lat: resolvedPickup.lat, lon: resolvedPickup.lon, label: route?.labels?.[`${resolvedPickup.lat.toFixed(6)},${resolvedPickup.lon.toFixed(6)}`] || payload.pickup.place },
+          drop: { lat: resolvedDrop.lat, lon: resolvedDrop.lon, label: route?.labels?.[`${resolvedDrop.lat.toFixed(6)},${resolvedDrop.lon.toFixed(6)}`] || payload.drop.place },
           stops: plannedStops,
           route_total_km: route?.distance_m ? route.distance_m / 1000 : route?.total_km ?? 0,
           geometry: route?.geometry ?? [],
@@ -562,8 +565,8 @@ export default function Home() {
           <div className="modal-note"><Icon name="users" size={15}/> Fatigue data is not provided by the driver API and will show as not reported.</div>
         </> : <>
           <label>Load weight (kg)<input name="weight" type="number" min="0.01" step="any" placeholder="e.g. 1200" required autoFocus/></label>
-          <div className="form-row"><label>Pickup latitude<input name="pickup_lat" type="number" min="-90" max="90" step="any" placeholder="12.9716" required/></label><label>Pickup longitude<input name="pickup_lon" type="number" min="-180" max="180" step="any" placeholder="77.5946" required/></label></div>
-          <div className="form-row"><label>Drop latitude<input name="drop_lat" type="number" min="-90" max="90" step="any" placeholder="13.0827" required/></label><label>Drop longitude<input name="drop_lon" type="number" min="-180" max="180" step="any" placeholder="80.2707" required/></label></div>
+          <label>Pickup place<input name="pickup_place" placeholder="e.g. Indiranagar, Bengaluru" autoComplete="street-address" required/></label>
+          <label>Drop-off place<input name="drop_place" placeholder="e.g. Chennai Central" autoComplete="street-address" required/></label>
           <label>Priority<select name="priority" defaultValue="MEDIUM"><option>LOW</option><option>MEDIUM</option><option>HIGH</option><option>URGENT</option></select></label>
           <div className="modal-note"><Icon name="route" size={15}/> The engine assigns one compatible available driver to each truck used for this request.</div>
         </>}
@@ -588,13 +591,13 @@ function ControlCenter({requests,activeTrips,canDispatch,onRetry,onRequestAccept
     const data=new FormData(form);
     const requestId=window.crypto.randomUUID();
     try{
-      await backendRequest("api/trip/requests",{method:"POST",body:JSON.stringify({request_id:requestId,weight:Number(data.get("weight")),pickup:{lat:Number(data.get("pickup_lat")),lon:Number(data.get("pickup_lon"))},drop:{lat:Number(data.get("drop_lat")),lon:Number(data.get("drop_lon"))},priority:String(data.get("priority"))})});
+      await backendRequest("api/trip/requests",{method:"POST",body:JSON.stringify({request_id:requestId,weight:Number(data.get("weight")),pickup:{place:String(data.get("pickup_place")||"").trim()},drop:{place:String(data.get("drop_place")||"").trim()},priority:String(data.get("priority"))})});
       form.reset();setShowForm(false);await onRequestAccepted();
     }catch(err){setError(err instanceof Error?err.message:"Request could not be queued");}finally{setBusy(false);}
   };
   return <section className="panel data-panel" aria-label="Dispatch control center">
     <div className="panel-heading"><div><div className="panel-title">Dispatch control center</div><p>Requests are batched for automatic assignment; retry blocked work or dispatch manually from Trips.</p></div>{canDispatch&&<button className="button-primary compact" onClick={()=>setShowForm(value=>!value)}><Icon name="plus" size={15}/>{showForm?"Close intake":"Queue request"}</button>}</div>
-    {showForm&&<form className="table-toolbar" onSubmit={submit}><input name="weight" type="number" min="0.01" step="any" placeholder="Load kg" required/><input name="pickup_lat" type="number" step="any" placeholder="Pickup lat" required/><input name="pickup_lon" type="number" step="any" placeholder="Pickup lon" required/><input name="drop_lat" type="number" step="any" placeholder="Drop lat" required/><input name="drop_lon" type="number" step="any" placeholder="Drop lon" required/><select name="priority"><option>MEDIUM</option><option>HIGH</option><option>URGENT</option><option>LOW</option></select><button className="button-primary compact" disabled={busy}>{busy?"Queueing…":"Submit request"}</button>{error&&<span role="alert">{error}</span>}</form>}
+    {showForm&&<form className="table-toolbar" onSubmit={submit}><input name="weight" type="number" min="0.01" step="any" placeholder="Load kg" required/><input name="pickup_place" placeholder="Pickup place" required/><input name="drop_place" placeholder="Drop-off place" required/><select name="priority"><option>MEDIUM</option><option>HIGH</option><option>URGENT</option><option>LOW</option></select><button className="button-primary compact" disabled={busy}>{busy?"Queueing…":"Submit request"}</button>{error&&<span role="alert">{error}</span>}</form>}
     <div className="stats-grid"><article className="stat-card"><div className="stat-label">Active work</div><div className="stat-value">{activeTrips.length}</div><div className="stat-foot">Trips currently active</div></article><article className="stat-card"><div className="stat-label">Upcoming assignments</div><div className="stat-value">{requests.filter(item=>["RECEIVED","PLANNED","ASSIGNED"].includes(item.status)).length}</div><div className="stat-foot">Queued, planning, or assigned</div></article><article className="stat-card"><div className="stat-label">Blocked requests</div><div className="stat-value">{blocked.length}</div><div className="stat-foot">Review reason and retry when resources change</div></article><article className="stat-card"><div className="stat-label">Fleet alerts</div><div className="stat-value">{blocked.length}</div><div className="stat-foot">Blocked dispatches need attention</div></article></div>
     <div className="table-scroll"><table><thead><tr><th>REQUEST</th><th>LOAD</th><th>PRIORITY</th><th>STATUS</th><th>ASSIGNMENT / REASON</th><th>OPERATOR</th></tr></thead><tbody>{open.slice(0,10).map(item=><tr key={item.request_id}><td><strong>{item.request_id.slice(0,12)}</strong></td><td>{new Intl.NumberFormat("en-IN").format(item.weight)} kg</td><td>{item.priority}</td><td><Badge tone={item.status==="BLOCKED"?"red":item.status==="ACTIVE"?"teal":"blue"}>{item.status}</Badge></td><td>{item.reason || (item.vehicle_id?`${item.vehicle_id} · ${item.driver_id??"driver pending"}`:"Awaiting engine result")}</td><td>{item.status==="BLOCKED"&&canDispatch?<button type="button" className="button-secondary compact" onClick={()=>void onRetry(item.request_id)}>Retry</button>:item.status==="ASSIGNED"?<span>Manual start available in trip operations</span>:"—"}</td></tr>)}</tbody></table>{!open.length&&<div className="empty-state"><strong>No incoming dispatch requests</strong><p>Queue a request here or submit one from the producer through Kafka.</p></div>}</div>
   </section>;

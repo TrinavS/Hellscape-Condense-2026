@@ -25,8 +25,8 @@ export type BackendTrip = {
   driver_id?: string | null;
   status: string;
   weight: number;
-  pickup: { lat: number; lon: number };
-  drop: { lat: number; lon: number };
+  pickup: { lat: number; lon: number; label?: string };
+  drop: { lat: number; lon: number; label?: string };
   stops?: { sequence: number; type: "PICKUP" | "DROPOFF"; lat: number; lon: number; cumulative_km: number; label?: string }[];
   route_total_km: number;
   geometry?: [number, number][];
