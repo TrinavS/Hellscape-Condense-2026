@@ -28,6 +28,7 @@ map works even if the committed artifacts are stale. The committed files in
 - Pan, scroll-zoom, and fit the view.
 - Toggle local, arterial, highway, node and label layers.
 - Hover a node to see its ID, city, kind, degree and exact lat/lng.
+- Jump directly to any node ID with the inspector search box.
 - Click a node to inspect it, copy its coordinates, or set it as route start/end.
 - Click two nodes to run a frontend Dijkstra preview by **distance** or
   **travel time**. The path is highlighted with total km, minutes and node count.

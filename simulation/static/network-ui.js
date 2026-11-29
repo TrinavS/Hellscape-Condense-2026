@@ -757,7 +757,14 @@ function refreshStats() {
   $("stat-edges").textContent = stats.edges.toLocaleString();
   $("stat-km").textContent = formatKm(stats.totalKm);
   $("stat-degree").textContent = stats.avgDegree.toFixed(2);
-  $("stat-routes").textContent = String(stats.routes);
+  const intercityRoutes = state.graph.routes.filter(
+    (route) => route.cityId === INTERCITY_CITY_ID,
+  ).length;
+  $("stat-routes").textContent = String(
+    state.cityFilter === "all" || state.cityFilter === INTERCITY_CITY_ID
+      ? stats.routes
+      : stats.routes + intercityRoutes,
+  );
   $("stat-components").textContent = String(
     state.validation?.stats.components ?? "—",
   );
@@ -1338,7 +1345,12 @@ function bindEvents() {
   });
 
   const jumpToNode = () => {
-    const id = Number($("node-search").value);
+    const raw = $("node-search").value.trim();
+    if (!raw) {
+      showStatus("Enter a node ID to jump to.", "error");
+      return;
+    }
+    const id = Number(raw);
     if (!Number.isInteger(id) || id < 0) {
       showStatus("Enter a non-negative node ID.", "error");
       return;
