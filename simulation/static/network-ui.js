@@ -136,14 +136,33 @@ function downloadBytes(filename, bytes, mime) {
   window.setTimeout(() => URL.revokeObjectURL(url), 2500);
 }
 
+function renderNow() {
+  try {
+    render();
+  } catch (error) {
+    console.error(error);
+    showStatus(`Render error: ${error.message}`, "error");
+  }
+}
+
 function requestRender() {
   if (renderQueued) return;
   renderQueued = true;
   requestAnimationFrame(() => {
     renderQueued = false;
-    render();
+    renderNow();
   });
 }
+
+window.addEventListener("error", (event) => {
+  console.error(event.error || event.message);
+  showStatus(`Runtime error: ${event.message}`, "error");
+});
+
+window.addEventListener("unhandledrejection", (event) => {
+  console.error(event.reason);
+  showStatus(`Runtime error: ${event.reason?.message || event.reason}`, "error");
+});
 
 /* ------------------------------------------------------------------ */
 /* Projection and fitting                                              */
@@ -246,7 +265,7 @@ function resizeCanvas() {
     state.fitted = true;
     fitToFilter();
   }
-  requestRender();
+  renderNow();
 }
 
 /* ------------------------------------------------------------------ */
@@ -957,18 +976,27 @@ function refreshAll() {
   refreshPlanner();
   refreshRouteList();
   refreshFileInfo();
-  requestRender();
+  renderNow();
 }
 
 function refreshSelection() {
   refreshInspector();
   refreshPlanner();
-  requestRender();
+  renderNow();
 }
 
 /* ------------------------------------------------------------------ */
 /* Actions                                                             */
 /* ------------------------------------------------------------------ */
+
+function syncUrl() {
+  const params = new URLSearchParams();
+  if (state.cityFilter !== "all") params.set("city", String(state.cityFilter));
+  if (state.seed !== DEFAULT_SEED) params.set("seed", String(state.seed));
+  const query = params.toString();
+  const next = `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`;
+  window.history.replaceState(null, "", next);
+}
 
 function setCityFilter(filter) {
   state.cityFilter = filter;
@@ -977,6 +1005,7 @@ function setCityFilter(filter) {
   state.startId = null;
   state.endId = null;
   state.path = null;
+  syncUrl();
   fitToFilter();
   refreshAll();
 }
@@ -1002,6 +1031,7 @@ function regenerate(seed) {
     state.path = null;
     state.activeRouteId = null;
     $("seed-input").value = String(seed);
+    syncUrl();
     buildCityChips();
     fitToFilter();
     refreshAll();
@@ -1385,16 +1415,52 @@ function bindEvents() {
 /* ------------------------------------------------------------------ */
 
 function init() {
-  const graph = generateNetwork(DEFAULT_SEED);
+  const params = new URLSearchParams(window.location.search);
+  const requestedSeed = params.has("seed") ? Number(params.get("seed")) : NaN;
+  const seed =
+    Number.isInteger(requestedSeed) && requestedSeed >= 0
+      ? requestedSeed
+      : DEFAULT_SEED;
+
+  const graph = generateNetwork(seed);
   const validation = validateNetwork(graph);
   state.graph = graph;
   state.validation = validation;
-  state.seed = DEFAULT_SEED;
+  state.seed = seed;
   state.binBytes = encodeBinary(graph);
   state.jsonBytes = new TextEncoder().encode(
     `${JSON.stringify(graph, null, 2)}\n`,
   );
-  $("seed-input").value = String(DEFAULT_SEED);
+
+  const requestedCity = params.get("city");
+  if (requestedCity) {
+    const numeric = Number(requestedCity);
+    const city = graph.cities.find(
+      (candidate) =>
+        !candidate.isIntercity &&
+        (candidate.id === numeric ||
+          candidate.name.toLowerCase() === requestedCity.toLowerCase() ||
+          candidate.code.toLowerCase() === requestedCity.toLowerCase()),
+    );
+    if (city) state.cityFilter = city.id;
+  }
+
+  const fromId = params.has("from") ? Number(params.get("from")) : NaN;
+  const toId = params.has("to") ? Number(params.get("to")) : NaN;
+  if (
+    Number.isInteger(fromId) &&
+    Number.isInteger(toId) &&
+    fromId !== toId &&
+    graph.nodes[fromId] &&
+    graph.nodes[toId]
+  ) {
+    state.startId = fromId;
+    state.endId = toId;
+    state.selectedNodeId = fromId;
+    state.path = dijkstra(graph, fromId, toId, state.pathMode);
+  }
+
+  $("seed-input").value = String(seed);
   $("path-mode").value = state.pathMode;
   buildCityChips();
   bindEvents();
@@ -1402,6 +1468,12 @@ function init() {
   if (!state.fitted) {
     state.fitted = true;
     fitToFilter();
+  }
+  if (state.path) {
+    const pathBounds = boundsForNodes(
+      state.path.nodeIds.map((id) => graph.nodes[id]),
+    );
+    if (pathBounds) fitBounds(pathBounds, 0.14);
   }
   refreshAll();
   showStatus(

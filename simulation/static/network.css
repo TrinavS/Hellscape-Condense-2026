@@ -549,7 +549,7 @@ button {
 .map-hint {
   position: absolute;
   left: 50%;
-  bottom: 14px;
+  bottom: 56px;
   transform: translateX(-50%);
   padding: 7px 12px;
   border: 1px solid var(--line);

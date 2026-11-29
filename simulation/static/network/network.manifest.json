@@ -2,41 +2,41 @@
   "format": "wayfinder-network",
   "version": 1,
   "seed": 20261129,
-  "generatedAt": "2026-11-29T07:25:19.555Z",
+  "generatedAt": "2026-11-29T07:31:54.886Z",
   "crs": "WGS84",
   "synthetic": true,
   "counts": {
     "cities": 4,
     "routes": 23,
-    "nodes": 1055,
-    "edges": 2212,
-    "arcs": 4424,
-    "totalKm": 3324.553,
-    "avgDegree": 4.193
+    "nodes": 1056,
+    "edges": 2210,
+    "arcs": 4420,
+    "totalKm": 3324.242,
+    "avgDegree": 4.186
   },
   "cities": [
     {
       "id": 0,
       "code": "BOM",
       "name": "Mumbai",
-      "nodes": 388,
-      "edges": 863,
+      "nodes": 384,
+      "edges": 854,
       "routes": 7
     },
     {
       "id": 1,
       "code": "PNQ",
       "name": "Pune",
-      "nodes": 318,
-      "edges": 710,
+      "nodes": 317,
+      "edges": 698,
       "routes": 7
     },
     {
       "id": 2,
       "code": "ISK",
       "name": "Nashik",
-      "nodes": 241,
-      "edges": 528,
+      "nodes": 247,
+      "edges": 547,
       "routes": 6
     },
     {
@@ -110,15 +110,15 @@
       "name": "Mumbai–Bengaluru Highway",
       "cityId": 1,
       "roadClass": "highway",
-      "distanceKm": 37.13,
-      "edges": 31
+      "distanceKm": 38.42,
+      "edges": 30
     },
     {
       "id": 8,
       "name": "Karve Road",
       "cityId": 1,
       "roadClass": "arterial",
-      "distanceKm": 10,
+      "distanceKm": 9.86,
       "edges": 7
     },
     {
@@ -126,15 +126,15 @@
       "name": "Nagar Road",
       "cityId": 1,
       "roadClass": "arterial",
-      "distanceKm": 9.61,
-      "edges": 6
+      "distanceKm": 11.07,
+      "edges": 7
     },
     {
       "id": 10,
       "name": "Sinhagad Road",
       "cityId": 1,
       "roadClass": "arterial",
-      "distanceKm": 9.75,
+      "distanceKm": 8.83,
       "edges": 6
     },
     {
@@ -142,15 +142,15 @@
       "name": "Solapur Road",
       "cityId": 1,
       "roadClass": "highway",
-      "distanceKm": 10.09,
-      "edges": 8
+      "distanceKm": 10.14,
+      "edges": 9
     },
     {
       "id": 12,
       "name": "Hinjewadi Link",
       "cityId": 1,
       "roadClass": "arterial",
-      "distanceKm": 12.98,
+      "distanceKm": 12.47,
       "edges": 9
     },
     {
@@ -158,23 +158,23 @@
       "name": "Pune Ring Road",
       "cityId": 1,
       "roadClass": "expressway",
-      "distanceKm": 72.03,
-      "edges": 54
+      "distanceKm": 71.44,
+      "edges": 55
     },
     {
       "id": 14,
       "name": "Mumbai–Agra Highway",
       "cityId": 2,
       "roadClass": "highway",
-      "distanceKm": 18.11,
-      "edges": 16
+      "distanceKm": 18.63,
+      "edges": 18
     },
     {
       "id": 15,
       "name": "Nashik–Pune Road",
       "cityId": 2,
       "roadClass": "highway",
-      "distanceKm": 13.11,
+      "distanceKm": 12.45,
       "edges": 13
     },
     {
@@ -182,7 +182,7 @@
       "name": "Gangapur Road",
       "cityId": 2,
       "roadClass": "arterial",
-      "distanceKm": 9.35,
+      "distanceKm": 7.99,
       "edges": 9
     },
     {
@@ -190,24 +190,24 @@
       "name": "Trimbak Road",
       "cityId": 2,
       "roadClass": "arterial",
-      "distanceKm": 7.26,
-      "edges": 7
+      "distanceKm": 6.49,
+      "edges": 6
     },
     {
       "id": 18,
       "name": "Aurangabad Road",
       "cityId": 2,
       "roadClass": "arterial",
-      "distanceKm": 5.17,
-      "edges": 5
+      "distanceKm": 5.28,
+      "edges": 6
     },
     {
       "id": 19,
       "name": "Nashik Ring Road",
       "cityId": 2,
       "roadClass": "arterial",
-      "distanceKm": 42.21,
-      "edges": 39
+      "distanceKm": 42.47,
+      "edges": 37
     },
     {
       "id": 20,
@@ -230,20 +230,20 @@
       "name": "Pune–Nashik Highway (NH-60)",
       "cityId": 3,
       "roadClass": "highway",
-      "distanceKm": 158.12,
+      "distanceKm": 158.02,
       "edges": 48
     }
   ],
   "files": {
     "bin": {
       "name": "network.bin",
-      "bytes": 123416,
-      "fnv1a32": 3722414315
+      "bytes": 123368,
+      "fnv1a32": 288399548
     },
     "json": {
       "name": "network.json",
-      "bytes": 813343,
-      "fnv1a32": 4191812815
+      "bytes": 813092,
+      "fnv1a32": 4179790970
     }
   },
   "layout": {
