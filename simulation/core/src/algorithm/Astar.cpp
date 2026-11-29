@@ -6,6 +6,7 @@
 #include <limits>
 #include <functional>
 #include <algorithm>
+#include <iostream>
 
 namespace algorithms {
 
@@ -114,6 +115,7 @@ RouteResult AStar::findPath(
         auto [fScore, current] = openSet.top();
         openSet.pop();
 
+
         if (current == goal) {
             result.total_cost = gScore[goal];
 
@@ -133,8 +135,41 @@ RouteResult AStar::findPath(
                 return {};
             }
 
+            // Collect coordinates
+            for (uint32_t nodeId : result.path) {
+                const auto* node = graph.getNode(nodeId);
+
+                result.coordinates.push_back({
+                    node->lat,
+                    node->lng
+                });
+            }
+
+            // Calculate distance and travel time
+            for (size_t i = 0; i + 1 < result.path.size(); ++i) {
+                uint32_t from = result.path[i];
+                uint32_t to = result.path[i + 1];
+
+                bool foundArc = false;
+
+                for (const auto& arc : graph.getOutgoingArcs(from)) {
+                    if (arc.to == to) {
+                        result.total_distance_m += arc.distance_m;
+                        result.total_time_ds += arc.travel_time_ds;
+                        foundArc = true;
+                        break;
+                    }
+                }
+
+                if (!foundArc) {
+                    std::cerr << "Route reconstruction error\n";
+                    return {};
+                }
+            }
+
             return result;
         }
+
 
         if (fScore < gScore[current]) {
             continue;

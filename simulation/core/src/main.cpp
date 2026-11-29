@@ -36,22 +36,24 @@ int main(int argc, char* argv[]) {
     }
 
     std::cout << "\nRoute found!\n";
+
     std::cout << "Nodes: " << result.path.size() << '\n';
-    std::cout << "Path: ";
 
-    for (uint32_t node : result.path) {
-        std::cout << node << " ";
+    std::cout << "Distance: "
+            << result.total_distance_m / 1000.0
+            << " km\n";
+
+    std::cout << "Travel time: "
+            << result.total_time_ds / 600.0
+            << " minutes\n";
+
+    std::cout << "Optimized cost: "
+            << result.total_cost << '\n';
+
+    std::cout << "\nCoordinates:\n";
+
+    for (const auto& [lat, lng] : result.coordinates) {
+        std::cout << lat << ", " << lng << '\n';
     }
-
-    std::cout << "\nTotal cost: " << result.total_cost;
-
-    if (mode == algorithms::CostMode::DISTANCE) {
-        std::cout << " metres\n";
-    } else {
-        std::cout << " deciseconds\n";
-        std::cout << "Travel time: "
-                  << result.total_cost / 10.0 << " seconds\n";
-    }
-
     return 0;
 }

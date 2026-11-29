@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <vector>
+#include <utility>
 #include "../graph/Graph.hpp"
 
 namespace algorithms {
@@ -13,7 +14,11 @@ enum class CostMode {
 
 struct RouteResult {
     std::vector<uint32_t> path;
+    std::vector<std::pair<double, double>> coordinates;
+
     uint64_t total_cost = 0;
+    uint64_t total_distance_m = 0;
+    uint64_t total_time_ds = 0;
 
     bool found() const {
         return !path.empty();
