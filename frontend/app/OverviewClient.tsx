@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ControlCenter } from "./components/ControlCenter";
 import { FleetTable } from "./components/FleetTable";
 import { Icon } from "./components/Icon";
@@ -9,12 +9,35 @@ import { VehicleDetailsDrawer } from "./components/VehicleDetailsDrawer";
 import { useFleet } from "./providers/FleetProvider";
 import { simulationBaseUrl } from "./lib/constants";
 import type { InsightKind, Vehicle } from "./lib/types";
-import { retryDispatchRequest } from "./fleetApi";
+import { endDriverBreak, endDriverShift, getOverviewInsights, retryDispatchRequest, startDriverBreak, type OverviewInsights } from "./fleetApi";
 
 export default function OverviewPage() {
-  const { vehicles, drivers, trips, backendVehicles, backendDrivers, backendTrips, dispatchRequests, setDispatchRequests, backendStatus, overviewPerformance, canManageTrips, notify, navigateTo, refreshRequests } = useFleet();
+  const { authSession, vehicles, drivers, trips, backendVehicles, backendDrivers, backendTrips, dispatchRequests, setDispatchRequests, backendStatus, overviewPerformance, canManageDrivers, canManageTrips, notify, navigateTo, refreshRequests } = useFleet();
+  const authAccessToken = authSession?.accessToken;
   const [insight, setInsight] = useState<InsightKind | null>(null);
   const [selectedVehicle, setSelectedVehicle] = useState<Vehicle | null>(null);
+  const [overviewInsights, setOverviewInsights] = useState<OverviewInsights | null>(null);
+  const [insightsLoading, setInsightsLoading] = useState(true);
+  const [insightsError, setInsightsError] = useState<string | null>(null);
+
+  const refreshOverviewInsights = useCallback(async () => {
+    try {
+      setOverviewInsights(await getOverviewInsights());
+      setInsightsError(null);
+    } catch (error) {
+      setOverviewInsights(null);
+      setInsightsError(error instanceof Error ? error.message : "Overview insights request failed");
+    } finally {
+      setInsightsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!authAccessToken) return;
+    void refreshOverviewInsights();
+    const interval = window.setInterval(() => void refreshOverviewInsights(), 10000);
+    return () => window.clearInterval(interval);
+  }, [authAccessToken, refreshOverviewInsights]);
 
   const liveDataLoaded = backendStatus === "connected";
   const activeMapRouteCount = new Set(backendTrips.filter(trip => trip.status === "DRAFT" || trip.status === "ONGOING").map(trip => trip.vehicle_id)).size;
@@ -29,6 +52,19 @@ export default function OverviewPage() {
   const dashboardSchedule = liveDataLoaded
     ? trips.filter(trip => trip.status !== "Completed").slice(0, 4).map(trip => ({ time: "—", meridiem: "", title: trip.route, desc: `${trip.vehicle} · ${trip.driver}`, tone: trip.status === "In progress" ? "blue" : "teal", tag: trip.status.toUpperCase() }))
     : [{ time: "10:45", meridiem: "AM", title: "Mysuru → Bengaluru", desc: "Green Mile · Priya Nair", tone: "teal", tag: "ARRIVING" }, { time: "12:15", meridiem: "PM", title: "Bengaluru → Chennai", desc: "Bluebird Express · Arjun M.", tone: "blue", tag: "IN TRANSIT" }, { time: "01:30", meridiem: "PM", title: "Bengaluru → Mangaluru", desc: "Coastal Runner · Meera I.", tone: "amber", tag: "DEPARTING" }, { time: "04:10", meridiem: "PM", title: "Hyderabad → Vijayawada", desc: "Sunrise Haul · Karan Singh", tone: "blue", tag: "IN TRANSIT" }];
+
+  const insightLoadLabel = insightsLoading ? "Loading backend data…" : insightsError ? "Backend data unavailable" : null;
+  const fatigueShortcut = insightLoadLabel ?? (overviewInsights?.fatigue.summary.tracked_count
+    ? overviewInsights.fatigue.summary.active_count
+      ? `${overviewInsights.fatigue.summary.high_count} high · ${overviewInsights.fatigue.summary.medium_count} medium · ${overviewInsights.fatigue.summary.active_count} active shifts`
+      : `${overviewInsights.fatigue.summary.tracked_count} tracked · no active shifts`
+    : "No driving data reported");
+  const fuelShortcut = insightLoadLabel ?? (overviewInsights
+    ? `${overviewInsights.fuel_watchlist.below_threshold_count} at or below ${overviewInsights.fuel_watchlist.threshold_percentage}%${overviewInsights.fuel_watchlist.unreported_vehicle_count ? ` · ${overviewInsights.fuel_watchlist.unreported_vehicle_count} unreported` : ""}`
+    : "No fuel data reported");
+  const alertsShortcut = insightLoadLabel ?? (overviewInsights
+    ? `${overviewInsights.alert_summary.total} active · ${overviewInsights.alert_summary.urgent} urgent`
+    : "No alert data reported");
 
   return <>
     <div className="page-heading">
@@ -50,9 +86,9 @@ export default function OverviewPage() {
     </div>
     <div className="insight-shortcuts" aria-label="Fleet insights">
       <button onClick={() => setInsight("utilisation")}><span className="insight-glyph"><Icon name="route" size={16} /></span><span><strong>Utilisation trend</strong><small>76% · up 4.2% this week</small></span><Icon name="arrow" size={15} /></button>
-      <button onClick={() => setInsight("fatigue")}><span className="insight-glyph"><Icon name="clock" size={16} /></span><span><strong>Driver fatigue</strong><small>1 driver needs a break</small></span><Icon name="arrow" size={15} /></button>
-      <button onClick={() => setInsight("fuel")}><span className="insight-glyph"><Icon name="fuel" size={16} /></span><span><strong>Fuel watchlist</strong><small>2 vehicles below 25%</small></span><Icon name="arrow" size={15} /></button>
-      <button onClick={() => setInsight("alerts")}><span className="insight-glyph alert-glyph"><Icon name="bell" size={16} /></span><span><strong>Fleet alerts</strong><small>3 recent events · 1 urgent</small></span><Icon name="arrow" size={15} /></button>
+      <button onClick={() => setInsight("fatigue")}><span className="insight-glyph"><Icon name="clock" size={16} /></span><span><strong>Driver fatigue</strong><small>{fatigueShortcut}</small></span><Icon name="arrow" size={15} /></button>
+      <button onClick={() => setInsight("fuel")}><span className="insight-glyph"><Icon name="fuel" size={16} /></span><span><strong>Fuel watchlist</strong><small>{fuelShortcut}</small></span><Icon name="arrow" size={15} /></button>
+      <button onClick={() => setInsight("alerts")}><span className="insight-glyph alert-glyph"><Icon name="bell" size={16} /></span><span><strong>Fleet alerts</strong><small>{alertsShortcut}</small></span><Icon name="arrow" size={15} /></button>
     </div>
 
     <div className="overview-grid">
@@ -81,6 +117,21 @@ export default function OverviewPage() {
     <FleetTable vehicles={vehicles.slice(0, 5)} onView={() => navigateTo("Vehicles")} onSelectVehicle={setSelectedVehicle} onRemove={() => notify("Open the Vehicles page to manage vehicles.")} canManage={false} />
 
     {selectedVehicle && <VehicleDetailsDrawer vehicle={selectedVehicle} trips={trips} onClose={() => setSelectedVehicle(null)} />}
-    {insight && <InsightModal kind={insight} onClose={() => setInsight(null)} onNavigate={navigateTo} />}
+    {insight && <InsightModal
+      kind={insight}
+      onClose={() => setInsight(null)}
+      onNavigate={navigateTo}
+      overviewInsights={overviewInsights}
+      insightsLoading={insightsLoading}
+      insightsError={insightsError}
+      canManageDrivers={canManageDrivers}
+      onFatigueAction={async (driverId, action) => {
+        if (action === "start_break") await startDriverBreak(driverId);
+        else if (action === "end_break") await endDriverBreak(driverId);
+        else await endDriverShift(driverId);
+        await refreshOverviewInsights();
+        notify(action === "start_break" ? "Driver break started" : action === "end_break" ? "Driver break recorded" : "Driver shift ended");
+      }}
+    />}
   </>;
 }

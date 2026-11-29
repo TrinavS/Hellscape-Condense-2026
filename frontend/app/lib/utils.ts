@@ -20,7 +20,7 @@ export function toVehicle(vehicle: BackendVehicle): Vehicle {
     status: mapVehicleStatus(vehicle.status),
     fuel: mapFuelType(vehicle.fuel_type),
     requiredLicenseType: vehicle.required_license_type,
-    level: null,
+    level: vehicle.telemetry?.energy_percentage ?? null,
     capacity: `${new Intl.NumberFormat("en-IN").format(vehicle.max_capacity)} kg`,
     driver: "—",
     route: "—",

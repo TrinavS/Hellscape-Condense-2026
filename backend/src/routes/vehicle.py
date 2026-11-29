@@ -114,6 +114,7 @@ def get_vehicles():
                 "telemetry": (lambda item: {
                     "moving": item.moving,
                     "speed_kph": item.speed_kph,
+                    "energy_percentage": item.energy_percentage,
                     "vehicle_status": item.vehicle_status,
                     "updated_at": item.updated_at.isoformat() if item.updated_at else None,
                 } if item else None)(VehicleTelemetry.objects(vehicle_id=str(vehicle.vehicle_id)).first()),

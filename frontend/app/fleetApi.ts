@@ -7,7 +7,7 @@ export type BackendVehicle = {
   fuel_type: string;
   required_license_type: string;
   location?: { lat: number; lon: number } | null;
-  telemetry?: { moving: boolean | null; speed_kph: number | null; vehicle_status: string | null; updated_at: string | null } | null;
+  telemetry?: { moving: boolean | null; speed_kph: number | null; energy_percentage: number | null; vehicle_status: string | null; updated_at: string | null } | null;
 };
 
 export type BackendDriver = {
@@ -88,6 +88,73 @@ export type FleetPerformance = {
   change_percent: number | null;
   data: { date: string; value: number }[];
   healthy_range?: { min: number; max: number };
+};
+
+export type FatigueDriverSummary = {
+  driver_id: string;
+  driver_name: string;
+  driver_status: string;
+  data_reported: boolean;
+  fatigue_score: number | null;
+  fatigue_level: "LOW" | "MEDIUM" | "HIGH" | "NOT_REPORTED";
+  shift_active: boolean;
+  shift_started_at: string | null;
+  shift_ended_at: string | null;
+  continuous_driving_minutes: number | null;
+  total_driving_minutes: number | null;
+  break_count: number | null;
+  completed_break_count: number | null;
+  restorative_break_count?: number | null;
+  total_break_minutes: number | null;
+  last_break_ended_at: string | null;
+  is_driving: boolean;
+  trip_active: boolean;
+  on_break: boolean;
+  break_started_at: string | null;
+  updated_at: string | null;
+};
+
+export type FleetAlert = {
+  id: string;
+  type: string;
+  severity: "urgent" | "warning" | "info";
+  title: string;
+  detail: string;
+  created_at: string | null;
+};
+
+export type OverviewInsights = {
+  fatigue: {
+    drivers: FatigueDriverSummary[];
+    summary: {
+      driver_count: number;
+      tracked_count: number;
+      active_count: number;
+      not_reported_count: number;
+      high_count: number;
+      medium_count: number;
+      low_count: number;
+    };
+  };
+  fuel_watchlist: {
+    threshold_percentage: number;
+    reported_vehicle_count: number;
+    unreported_vehicle_count: number;
+    below_threshold_count: number;
+    vehicles: {
+      vehicle_id: string;
+      vehicle_model: string;
+      registration_id: string | null;
+      fuel_type: string;
+      energy_type: "fuel" | "battery";
+      percentage: number;
+      status: string;
+      updated_at: string | null;
+    }[];
+  };
+  alerts: FleetAlert[];
+  alert_summary: { total: number; urgent: number };
+  generated_at: string;
 };
 
 export type UserRole = "ADMIN" | "MANAGER" | "ACCOUNTANT" | "HR";
@@ -246,4 +313,20 @@ export function getEngineStatus() {
 
 export function getFleetPerformance(metric: FleetPerformanceMetric, period: 7 | 30) {
   return backendRequest<FleetPerformance>(`api/dashboard/fleet-performance?metric=${metric}&period=${period}`);
+}
+
+export function getOverviewInsights() {
+  return backendRequest<OverviewInsights>("api/dashboard/overview-insights");
+}
+
+export function startDriverBreak(driverId: string) {
+  return backendRequest<{ status: "success"; driver: FatigueDriverSummary }>(`api/fatigue/${encodeURIComponent(driverId)}/break/start`, { method: "POST" });
+}
+
+export function endDriverBreak(driverId: string) {
+  return backendRequest<{ status: "success"; driver: FatigueDriverSummary }>(`api/fatigue/${encodeURIComponent(driverId)}/break/end`, { method: "POST" });
+}
+
+export function endDriverShift(driverId: string) {
+  return backendRequest<{ status: "success"; driver: FatigueDriverSummary }>(`api/fatigue/${encodeURIComponent(driverId)}/shift/end`, { method: "POST" });
 }

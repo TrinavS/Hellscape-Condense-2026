@@ -126,6 +126,13 @@ class Trip(Document):
         self._transition("DRAFT", "ONGOING")
         self.started_at = _now()
         self.save()
+        if self.driver_id:
+            from ..services.fatigue_service import FatigueStateError, start_driving
+            try:
+                start_driving(self.driver_id, self.started_at)
+            except FatigueStateError:
+                # A malformed or deleted driver must not prevent a trip transition.
+                pass
         from .vehicle import Vehicle
         vehicle = Vehicle.objects(vehicle_id=self._vehicle_uuid()).first()
         if vehicle:
@@ -159,6 +166,11 @@ class Trip(Document):
         )
         if self.driver_id:
             release_driver_if_idle(self.driver_id)
+            from ..services.fatigue_service import FatigueStateError, stop_driving_if_idle
+            try:
+                stop_driving_if_idle(self.driver_id, self.completed_at)
+            except FatigueStateError:
+                pass
         from ..services.dispatch_service import enqueue_dispatch
         enqueue_dispatch()
 

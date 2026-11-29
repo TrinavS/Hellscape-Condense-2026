@@ -250,6 +250,15 @@ def handle_vehicle_telemetry(record: KafkaRecord) -> None:
                 trip.start()
             elif trip_status == "COMPLETED" and trip.status == "ONGOING":
                 trip.complete()
+    if telemetry.driver_id:
+        from .fatigue_service import FatigueStateError, start_driving, stop_driving
+        try:
+            if telemetry.moving:
+                start_driving(telemetry.driver_id)
+            else:
+                stop_driving(telemetry.driver_id)
+        except FatigueStateError:
+            log.warning("ignoring fatigue update for invalid driver_id=%s", telemetry.driver_id)
     if vehicle.status == "AVAILABLE":
         from .dispatch_service import enqueue_dispatch
         enqueue_dispatch()

@@ -289,7 +289,7 @@ async function publishTelemetrySnapshot(force = false) {
   const events = state.trucks.map((truck) => {
     const position = truckPosition(truck);
     const moving = state.simulationRunning && truck.status !== "ARRIVED";
-    return {
+    const event = {
       schema_version: 1,
       event_type: "vehicle.telemetry",
       vehicle_id: truck.vehicleId,
@@ -298,6 +298,13 @@ async function publishTelemetrySnapshot(force = false) {
       moving,
       speed_kph: moving ? Number((truck.speedKph * state.simulationSpeed).toFixed(2)) : 0,
     };
+    if (typeof truck.fuelPercent === "number" && Number.isFinite(truck.fuelPercent)) {
+      event.energy_percentage = Math.max(0, Math.min(100, truck.fuelPercent));
+    }
+    if (typeof truck.driverId === "string" && truck.driverId.trim()) {
+      event.driver_id = truck.driverId;
+    }
+    return event;
   });
 
   try {

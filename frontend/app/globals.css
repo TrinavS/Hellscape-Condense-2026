@@ -3463,6 +3463,27 @@ body:has(.app-frame.theme-dark) {
   color: var(--muted)
 }
 
+.fatigue-driver-heading .badge {
+  margin-left: auto;
+  font-size: 7px;
+}
+
+.fatigue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.insight-action-error {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid #e45d5d;
+  border-radius: 8px;
+  color: #b43e3e;
+  font-size: 9px;
+}
+
 .fatigue-track,
 .watch-track {
   height: 6px;

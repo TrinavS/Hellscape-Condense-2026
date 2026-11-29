@@ -7,6 +7,10 @@ from ..utils.permissions import role_required
 from ..models.trip import Trip
 from ..models.vehicle import Vehicle
 from ..models.driver import Driver
+from ..models.vehicle_telemetry import VehicleTelemetry
+from ..models.dispatch_request import DispatchRequest
+from ..models.maintainance import Maintenance
+from ..services.fatigue_service import get_fatigue_summary
 
 dashboard_bp = Blueprint(
     "dashboard",
@@ -214,3 +218,156 @@ def fleet_performance():
         }
 
     return jsonify(response), 200
+
+
+@dashboard_bp.get("/overview-insights")
+@role_required("ADMIN", "MANAGER", "ACCOUNTANT", "HR")
+def overview_insights():
+    """Return current fatigue, fuel/battery watchlist, and active fleet alerts."""
+    from ..models.trip import Trip
+
+    now = dt.datetime.now(dt.timezone.utc)
+    threshold = 25
+    urgent_fuel_threshold = 10
+    stale_after = dt.timedelta(minutes=15)
+    severity_order = {"urgent": 0, "warning": 1, "info": 2}
+    fatigue = get_fatigue_summary()
+    vehicles = list(Vehicle.objects.order_by("vehicle_model"))
+    telemetry_by_vehicle = {
+        item.vehicle_id: item
+        for item in VehicleTelemetry.objects(vehicle_id__in=[str(v.vehicle_id) for v in vehicles])
+    }
+    fuel_watchlist = []
+    reported_vehicle_count = 0
+    unreported_vehicle_count = 0
+    alerts = []
+
+    def add_alert(alert_id, alert_type, severity, title, detail, created_at):
+        alerts.append({
+            "id": str(alert_id),
+            "type": alert_type,
+            "severity": severity,
+            "title": title,
+            "detail": detail,
+            "created_at": created_at.isoformat() if created_at else None,
+        })
+
+    def vehicle_label(vehicle):
+        return vehicle.registration_id or vehicle.vehicle_model
+
+    active_vehicle_ids = {
+        str(trip.vehicle_id)
+        for trip in Trip.objects(status="ONGOING", started_at__ne=None)
+    }
+    for vehicle in vehicles:
+        vehicle_id = str(vehicle.vehicle_id)
+        telemetry = telemetry_by_vehicle.get(vehicle_id)
+        level = telemetry.energy_percentage if telemetry else None
+        if level is None:
+            unreported_vehicle_count += 1
+        else:
+            reported_vehicle_count += 1
+            if level <= threshold:
+                energy_type = "battery" if vehicle.fuel_type == "EV" else "fuel"
+                fuel_watchlist.append({
+                    "vehicle_id": vehicle_id,
+                    "vehicle_model": vehicle.vehicle_model,
+                    "registration_id": vehicle.registration_id,
+                    "fuel_type": vehicle.fuel_type,
+                    "energy_type": energy_type,
+                    "percentage": level,
+                    "status": vehicle.status,
+                    "updated_at": telemetry.updated_at.isoformat() if telemetry.updated_at else None,
+                })
+                severity = "urgent" if level <= urgent_fuel_threshold else "warning"
+                add_alert(
+                    f"energy-{vehicle_id}", "LOW_ENERGY", severity,
+                    f"Low {energy_type} level",
+                    f"{vehicle_label(vehicle)} is at {level:g}%.",
+                    telemetry.updated_at,
+                )
+
+        if telemetry and telemetry.sos_active:
+            reason = (telemetry.sos_reason or "Fleet support requested").replace("_", " ").title()
+            add_alert(
+                f"sos-{vehicle_id}", "SOS", "urgent", "Active vehicle SOS",
+                f"{vehicle_label(vehicle)} · {reason}.",
+                telemetry.sos_triggered_at or telemetry.updated_at,
+            )
+
+        if vehicle_id in active_vehicle_ids:
+            if telemetry is None:
+                add_alert(
+                    f"telemetry-missing-{vehicle_id}", "TELEMETRY", "warning",
+                    "Telemetry unavailable",
+                    f"No location telemetry has been received for active vehicle {vehicle_label(vehicle)}.",
+                    vehicle.updated_at,
+                )
+            elif telemetry.updated_at:
+                updated_at = _utc(telemetry.updated_at)
+                if now - updated_at > stale_after:
+                    add_alert(
+                        f"telemetry-stale-{vehicle_id}", "TELEMETRY", "warning",
+                        "Vehicle telemetry is stale",
+                        f"{vehicle_label(vehicle)} last reported {round((now - updated_at).total_seconds() / 60)} minutes ago.",
+                        telemetry.updated_at,
+                    )
+
+    for driver_summary in fatigue["drivers"]:
+        if not driver_summary["data_reported"] or not driver_summary["shift_active"]:
+            continue
+        level = driver_summary["fatigue_level"]
+        if level not in {"MEDIUM", "HIGH"}:
+            continue
+        continuous_minutes = driver_summary["continuous_driving_minutes"]
+        duration = f"{continuous_minutes:g} minutes of continuous driving"
+        add_alert(
+            f"fatigue-{driver_summary['driver_id']}", "DRIVER_FATIGUE",
+            "urgent" if level == "HIGH" else "warning",
+            "High driver fatigue estimate" if level == "HIGH" else "Driver break recommended",
+            f"{driver_summary['driver_name']} · {duration} · score {driver_summary['fatigue_score']}/100.",
+            dt.datetime.fromisoformat(driver_summary["updated_at"]) if driver_summary["updated_at"] else now,
+        )
+
+    for dispatch in DispatchRequest.objects(status="BLOCKED"):
+        urgent = str(dispatch.priority or "").upper() == "URGENT"
+        add_alert(
+            f"dispatch-{dispatch.request_id}", "BLOCKED_DISPATCH",
+            "urgent" if urgent else "warning", "Dispatch request is blocked",
+            f"Request {dispatch.request_id} · {dispatch.reason or 'No available assignment'}.",
+            dispatch.updated_at or dispatch.created_at,
+        )
+
+    for record in Maintenance.objects(status="IN_PROGRESS"):
+        vehicle = next((item for item in vehicles if str(item.vehicle_id) == str(record.vehicle_id)), None)
+        vehicle_name = vehicle_label(vehicle) if vehicle else str(record.vehicle_id)
+        add_alert(
+            f"maintenance-{record.maintenance_id}", "MAINTENANCE", "info",
+            "Vehicle maintenance in progress",
+            f"{vehicle_name} · {record.maintenance_type.replace('_', ' ').title()}.",
+            record.updated_at or record.created_at,
+        )
+
+    # Keep severity first, then show the newest items within that severity.
+    alerts.sort(key=lambda item: item["created_at"] or "", reverse=True)
+    alerts.sort(key=lambda item: severity_order.get(item["severity"], 3))
+    alert_total = len(alerts)
+    urgent_alert_total = sum(1 for item in alerts if item["severity"] == "urgent")
+    alerts = alerts[:50]
+
+    return jsonify({
+        "fatigue": fatigue,
+        "fuel_watchlist": {
+            "threshold_percentage": threshold,
+            "reported_vehicle_count": reported_vehicle_count,
+            "unreported_vehicle_count": unreported_vehicle_count,
+            "below_threshold_count": len(fuel_watchlist),
+            "vehicles": fuel_watchlist,
+        },
+        "alerts": alerts,
+        "alert_summary": {
+            "total": alert_total,
+            "urgent": urgent_alert_total,
+        },
+        "generated_at": now.isoformat(),
+    }), 200
