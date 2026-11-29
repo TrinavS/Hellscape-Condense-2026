@@ -49,7 +49,7 @@ export function TripsPanel({
     <div className="panel-heading">
       <div>
         <div className="panel-title">Trip management</div>
-        <p>Track saved assignments · C++ engine {engineReady === null ? "checking" : engineReady ? "connected" : "unavailable"}</p>
+        
       </div>
       <div className="trip-kpis"><span><i />{inProgressCount} in progress</span><span><i />{scheduledCount} scheduled</span></div>
     </div>
@@ -84,3 +84,4 @@ export function TripsPanel({
     <div className="table-pagination"><span>Showing <strong>{rows.length}</strong> trips</span><div><button disabled aria-label="Previous page">← Previous</button><button disabled aria-label="Next page">Next →</button></div></div>
   </section>;
 }
+

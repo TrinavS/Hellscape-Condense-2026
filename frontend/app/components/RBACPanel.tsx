@@ -1,17 +1,34 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { createStaffAccount, type AuthUser, type UserRole } from "../fleetApi";
+import { useEffect, useState, type FormEvent } from "react";
+import { createStaffAccount, getStaffAccounts, type AuthUser, type UserRole } from "../fleetApi";
 import { roleDescriptions } from "../lib/constants";
 import { statusTone } from "../lib/utils";
 import { Avatar } from "./Avatar";
 import { Badge } from "./Badge";
-import { Icon } from "./Icon";
 
 export function RBACPanel({ user, notify }: { user: AuthUser; notify: (message: string) => void }) {
+  const [users, setUsers] = useState<AuthUser[]>([]);
+  const [loadingUsers, setLoadingUsers] = useState(user.role === "ADMIN");
+  const [usersError, setUsersError] = useState("");
   const [creating, setCreating] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
+
+  async function refreshUsers() {
+    if (user.role !== "ADMIN") return;
+    setLoadingUsers(true);
+    setUsersError("");
+    try {
+      setUsers(await getStaffAccounts());
+    } catch (reason) {
+      setUsersError(reason instanceof Error ? reason.message : "Could not load user accounts.");
+    } finally {
+      setLoadingUsers(false);
+    }
+  }
+
+  useEffect(() => { void refreshUsers(); }, [user.role]);
 
   async function submitStaff(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -29,6 +46,7 @@ export function RBACPanel({ user, notify }: { user: AuthUser; notify: (message: 
       });
       setFeedback(`${result.user.username} was created as ${result.user.role}.`);
       form.reset();
+      await refreshUsers();
       notify("Staff account created.");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not create the staff account.");
@@ -37,24 +55,21 @@ export function RBACPanel({ user, notify }: { user: AuthUser; notify: (message: 
     }
   }
 
-  const permissionRows: [string, UserRole[]][] = [
-    ["Read dashboard, vehicles, drivers and trips", ["ADMIN", "MANAGER", "ACCOUNTANT", "HR"]],
-    ["Manage vehicle records", ["ADMIN", "MANAGER", "HR"]],
-    ["Manage driver records", ["ADMIN", "MANAGER", "HR"]],
-    ["Assign trips through the fleet engine", ["ADMIN", "MANAGER", "HR"]],
-    ["Manage costing records", ["ADMIN", "MANAGER", "ACCOUNTANT"]],
-    ["Create staff accounts", ["ADMIN"]],
-  ];
-
   return <div className="rbac-layout">
     <section className="panel data-panel users-panel">
-      <div className="panel-heading"><div><div className="panel-title">Signed-in account</div><p>Identity and role returned by the backend at login.</p></div></div>
-      <div className="current-user-row"><Avatar initials={user.username.split(/[\s._-]+/).filter(Boolean).map(part => part[0]).join("").slice(0, 2).toUpperCase() || "U"} /><div><strong>{user.username}</strong><small>{user.email}</small></div><Badge tone={statusTone(user.role)}>{user.role}</Badge></div>
-      <div className="rbac-note"><Icon name="shield" size={16} /><span>{roleDescriptions[user.role]} The same JWT bearer token is sent with protected API requests.</span></div>
-      <p className="rbac-footnote">The current backend provides staff creation, but no staff-list or existing-role update endpoint. This panel therefore shows the signed-in account and does not invent editable member records.</p>
+      <div className="panel-heading"><div><div className="panel-title">{user.role === "ADMIN" ? "User accounts" : "Signed-in account"}</div><p>{user.role === "ADMIN" ? "All accounts created in this workspace." : "Identity and role for your current account."}</p></div></div>
+      {user.role === "ADMIN" ? <>
+        {loadingUsers && <div className="empty-state"><p>Loading user accounts…</p></div>}
+        {!loadingUsers && usersError && <div className="dashboard-data-state" role="alert"><strong>Could not load users</strong><span>{usersError}</span><button className="button-secondary compact" onClick={() => void refreshUsers()}>Try again</button></div>}
+        {!loadingUsers && !usersError && users.length === 0 && <div className="empty-state"><p>No user accounts found.</p></div>}
+        {!loadingUsers && !usersError && users.length > 0 && <div className="table-scroll"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Account details</th></tr></thead><tbody>{users.map(account => <tr key={account.user_id}><td><div className="person-cell"><Avatar initials={account.username.split(/[\s._-]+/).filter(Boolean).map(part => part[0]).join("").slice(0, 2).toUpperCase() || "U"} /><strong>{account.username}</strong></div></td><td>{account.email}</td><td><Badge tone={statusTone(account.role)}>{account.role}</Badge></td><td>{roleDescriptions[account.role]}</td></tr>)}</tbody></table></div>}
+      </> : <>
+        <div className="current-user-row"><Avatar initials={user.username.split(/[\s._-]+/).filter(Boolean).map(part => part[0]).join("").slice(0, 2).toUpperCase() || "U"} /><div><strong>{user.username}</strong><small>{user.email}</small></div><Badge tone={statusTone(user.role)}>{user.role}</Badge></div>
+        <p>{roleDescriptions[user.role]}</p>
+      </>}
     </section>
-    <section className="panel role-panel">
-      <div className="panel-heading"><div><div className="panel-title">Create staff account</div><p>Admin-only form using the existing backend endpoint.</p></div></div>
+    {user.role === "ADMIN" && <section className="panel role-panel">
+      <div className="panel-heading"><div><div className="panel-title">Create staff account</div><p>Add a user and assign their workspace role.</p></div></div>
       <form className="staff-create-form" onSubmit={submitStaff}>
         <label>Username<input name="username" minLength={1} maxLength={50} required autoComplete="off" /></label>
         <label>Email<input name="email" type="email" maxLength={255} required autoComplete="off" /></label>
@@ -64,11 +79,6 @@ export function RBACPanel({ user, notify }: { user: AuthUser; notify: (message: 
         {feedback && <p className="staff-feedback" role="status">{feedback}</p>}
         {error && <p className="auth-error" role="alert">{error}</p>}
       </form>
-    </section>
-    <section className="panel role-panel rbac-role-matrix">
-      <div className="panel-heading"><div><div className="panel-title">Backend permission map</div><p>Role checks enforced by the existing API endpoints.</p></div></div>
-      <div className="permission-list">{permissionRows.map(([label, roles]) => <div key={label}><span>{label}</span><strong className="permission-roles">{roles.join(" · ")}</strong></div>)}</div>
-      <div className="rbac-role-cards">{(["ADMIN", "MANAGER", "ACCOUNTANT", "HR"] as UserRole[]).map(role => <article key={role} className={role === user.role ? "current-role" : ""}><Badge tone={statusTone(role)}>{role}</Badge><p>{roleDescriptions[role]}</p></article>)}</div>
-    </section>
+    </section>}
   </div>;
 }

@@ -110,3 +110,10 @@ def create_staff():
     user.save()
 
     return {"message": "Staff account created", "user": user.to_dict()}, 201
+
+
+@auth_bp.get("/users")
+@role_required("ADMIN")
+def list_users():
+    users = User.objects.order_by("username")
+    return {"users": [user.to_dict() for user in users]}, 200

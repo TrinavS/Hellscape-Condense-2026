@@ -81,7 +81,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           ))}
         </nav>
         <div className="top-actions">
-          <span className="connection" aria-live="polite"><i />{backendStatus === "connecting" ? "Connecting to backend" : backendStatus === "connected" ? "Backend connected" : backendStatus === "partial" ? "Backend partially available" : "Backend unavailable · sample data"}</span>
           <button className="icon-button theme-toggle" aria-label="Toggle color theme" aria-pressed={dark} onClick={() => setDark(!dark)}><Icon name={dark ? "sun" : "moon"} /></button>
           <button className="icon-button notification-button" aria-label="Notifications" onClick={() => notify("You’re all caught up")}><Icon name="bell" /><i /></button>
           <span className="top-divider" />
@@ -128,3 +127,5 @@ function LoginScreen({ dark, error, busy, onSubmit }: { dark: boolean; error: st
     </section>
   </main>;
 }
+
+

@@ -394,7 +394,7 @@ function applyBackendFleet(payload) {
       id: vehicleId,
       name,
       cityId: nearestGraphNode(start)?.cityId ?? INTERCITY_CITY_ID,
-      source: tripWithRoadGeometry?.route_source || "Backend planned stops",
+      source: tripWithRoadGeometry?.route_source || "Planned stops",
       coordinates: metrics.coordinates,
       distance_m: tripWithRoadGeometry && tripWithRoadGeometry.route_total_km > 0 ? tripWithRoadGeometry.route_total_km * 1000 : (totalKm > 0 ? totalKm * 1000 : metrics.distanceM),
       duration_s: Number(tripWithRoadGeometry?.route_duration_s) || 0,
@@ -474,10 +474,10 @@ function applyBackendFleet(payload) {
   if (!state.trucks.some((truck) => truck.id === state.selectedTruckId)) {
     state.selectedTruckId = state.trucks[0]?.id ?? null;
   }
-  $("fleet-live-status").textContent = "BACKEND FEED";
+  $("fleet-live-status").textContent = "LIVE FLEET";
   $("fleet-live-status").className = "badge badge-live";
-  $("fleet-subtitle").textContent = vehicles.length + " backend vehicles · " + liveRoutes.length + " saved vehicle routes";
-  $("map-hint").textContent = "Markers show saved backend locations; route lines follow the combined planned stops for each vehicle.";
+  $("fleet-subtitle").textContent = vehicles.length + " vehicles · " + liveRoutes.length + " saved vehicle routes";
+  $("map-hint").textContent = "Markers show vehicle locations; route lines follow the combined planned stops for each vehicle.";
   $("simulation-clock").textContent = "BACKEND";
   refreshFleetPanel();
   if (firstSnapshot) {
@@ -1569,13 +1569,13 @@ function refreshBackendFleetPanel() {
   const statLabels = document.querySelectorAll(".stat-grid .stat > span");
   if (statLabels[1]) statLabels[1].textContent = "On trip";
   if (statLabels[2]) statLabels[2].textContent = "Delay data";
-  $("simulation-toggle").textContent = "Backend controlled";
+  $("simulation-toggle").textContent = "Fleet view";
   $("simulation-toggle").disabled = true;
   $("simulation-reset").disabled = true;
   $("simulation-speed").disabled = true;
 
   if (!visibleTrucks.length) {
-    $("fleet-list").innerHTML = '<p class="empty">No backend vehicles for this city yet.</p>';
+    $("fleet-list").innerHTML = '<p class="empty">No vehicles available for this city yet.</p>';
   } else {
     $("fleet-list").innerHTML = visibleTrucks.map((truck) => {
       const progress = truck.distanceM > 0 ? Math.max(0, Math.min(100, Math.round((truck.progressM / truck.distanceM) * 100))) : 0;
@@ -2505,11 +2505,11 @@ function init() {
   refreshAll();
   if (BACKEND_MAP_MODE) {
     document.body.classList.add("backend-map-mode");
-    document.title = "Wayfinder Fleet Map · Backend";
+    document.title = "Wayfinder Fleet Map";
     document.querySelector(".brand-title").textContent = "Wayfinder Fleet Map";
-    document.querySelector(".brand-sub").textContent = "Backend-managed vehicles · saved trip routes";
+    document.querySelector(".brand-sub").textContent = "Fleet vehicles · saved trip routes";
     const panelTitles = document.querySelectorAll(".sidebar .panel h2");
-    if (panelTitles[0]) panelTitles[0].textContent = "Backend fleet";
+    if (panelTitles[0]) panelTitles[0].textContent = "Fleet";
     if (panelTitles[1]) panelTitles[1].textContent = "Selected vehicle";
     if (panelTitles[2]) panelTitles[2].textContent = "Fleet activity";
     const legend = document.querySelector(".legend");
@@ -2520,12 +2520,12 @@ function init() {
     $("simulation-toggle").disabled = true;
     $("simulation-reset").disabled = true;
     $("simulation-speed").disabled = true;
-    $("fleet-live-status").textContent = "WAITING FOR BACKEND";
+    $("fleet-live-status").textContent = "WAITING FOR VEHICLES";
     $("fleet-subtitle").textContent = "Waiting for saved vehicles and trips from the dashboard";
-    $("map-hint").textContent = "Waiting for backend fleet data.";
-    setMapStatus("BACKEND MAP", "live");
+    $("map-hint").textContent = "Waiting for fleet data.";
+    setMapStatus("LIVE MAP", "live");
     refreshFleetPanel();
-    showStatus("Waiting for saved backend vehicles and ORS road routes.", "info");
+    showStatus("Waiting for saved vehicles and road routes.", "info");
   } else {
     setMapStatus("LOADING MAP", "live");
     showStatus("Loading live map tiles and road routes for the simulated fleet.", "info");
@@ -2535,3 +2535,5 @@ function init() {
 }
 
 init();
+
+

@@ -245,6 +245,11 @@ export async function createStaffAccount(input: { username: string; email: strin
   });
 }
 
+export async function getStaffAccounts() {
+  const response = await backendRequest<{ users: AuthUser[] }>("api/auth/users");
+  return response.users ?? [];
+}
+
 export async function getVehicles() {
   const response = await backendRequest<{ vehicles: Record<string, BackendVehicle> }>("api/vehicle/?limit=100");
   return Object.values(response.vehicles ?? {});
