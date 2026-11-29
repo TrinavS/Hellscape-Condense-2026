@@ -1,9 +1,15 @@
-# Wayfinder Network Lab
+# Wayfinder Fleet Simulation
 
-A standalone simulation viewer and graph generator for **Mumbai, Pune and
-Nashik**. It builds dense, synthetic road networks with real WGS84 latitude /
-longitude nodes, named corridors, and inter-city highways, then exposes the
-graph in a browser and as a compact `.bin` file for a C++ router.
+A standalone fleet simulation for **Mumbai, Pune and Nashik**. The main view
+loads visible map tiles from OpenStreetMap and real road geometry from OSRM,
+then simulates twelve trucks moving along those road paths. Speed, position,
+fuel level, trip progress, delays and travelled distance update on an adjustable
+simulation clock.
+
+The simulation also retains a synthetic WGS84 road graph and WYFN binary export
+for the local C++ routing engine. The generated graph is available under the
+collapsed **Routing engine & graph tools** panel; it is no longer the default
+map background or the source of live truck routes.
 
 This lives entirely inside `simulation/` and is separate from the Next.js fleet
 dashboard.
@@ -13,7 +19,7 @@ dashboard.
 From the repository root:
 
 ```bash
-python simulation/__main__.py
+python -m simulation
 ```
 
 Open <http://127.0.0.1:6060>.
@@ -22,10 +28,18 @@ The page generates the graph in the browser with the shared core module, so the
 map works even if the committed artifacts are stale. The committed files in
 `static/network/` are what the C++ side should read.
 
-## What you can do in the viewer
+## Fleet simulation controls
+
+- View a real OpenStreetMap basemap with visible attribution.
+- Load six road routes through the simulation's same-origin `/api/routing/live-route` endpoint. That endpoint calls the public OSRM demo and caches repeated lookups.
+- Watch twelve simulated trucks move along the returned route geometry. Trucks reverse direction at trip completion, and a few cycle through brief simulated delays.
+- Pause or resume the simulation, reset the fleet, and choose 1×, 2× or 4× simulation time.
+- Filter the fleet by Mumbai, Pune or Nashik, inspect each truck's position, speed, ETA, cargo, fuel and trip progress, and toggle truck, route and synthetic graph layers.
+
+## Network graph tools
 
 - Switch between **All cities**, Mumbai, Pune and Nashik.
-- Pan, scroll-zoom, and fit the view.
+- Pan, scroll-zoom, and fit the current city or route bounds.
 - Toggle local, arterial, highway, node and label layers.
 - Hover a node to see its ID, city, kind, degree and exact lat/lng.
 - Jump directly to any node ID with the inspector search box.
@@ -35,6 +49,18 @@ map works even if the committed artifacts are stale. The committed files in
 - Click a named route to highlight its corridor and fit it in view.
 - Change the seed and regenerate the entire network.
 - Download `network.bin` and `network.json` for the current graph.
+
+The [OSRM public demo policy](https://github.com/Project-OSRM/osrm-backend/wiki/Demo-server)
+restricts use to reasonable non-commercial requests, asks clients not to exceed
+one request per second, and provides no uptime guarantee. The route endpoint in
+this folder serializes and caches requests. Route geometry uses the
+[OSRM Route service](https://project-osrm.org/docs/v5.24.0/api/#route-service).
+Set
+`WAYFINDER_OSRM_URL` to a compatible OSRM server if you use a different one.
+OpenStreetMap tiles are requested only for the visible viewport; the viewer
+does not bulk-prefetch tiles and follows the
+[OSM tile usage policy](https://operations.osmfoundation.org/policies/tiles/).
+The map displays © OpenStreetMap contributors attribution.
 
 URL parameters are supported:
 
@@ -151,7 +177,9 @@ The viewer shows a green **Valid graph** badge when these pass.
 
 ## Notes
 
-- The roads are synthetic and are not suitable for real navigation.
-- Coordinates use real city regions for plausibility, not surveyed road data.
-- The viewer has no external map tiles, API keys or network dependencies.
+- Truck telemetry is simulated and does not represent real vehicles or GPS.
+- The OSRM routes use OpenStreetMap road data; route durations are estimates and do not include live traffic.
+- If live routing fails, the viewer falls back to the synthetic graph so trucks can continue moving. The fallback is marked in the fleet status and route styling.
+- The OSM standard tile service is best-effort and has no uptime guarantee; use a dedicated provider or self-hosted tiles for production or high-volume traffic.
+- No API key is required for the public demo endpoints used by this local viewer.
 - Flask is already in the repository `requirements.txt`.

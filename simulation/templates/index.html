@@ -3,10 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Wayfinder Network Lab · Mumbai / Pune / Nashik</title>
+    <title>Wayfinder Fleet Simulation · Mumbai / Pune / Nashik</title>
     <meta
       name="description"
-      content="Synthetic routing graphs for Mumbai, Pune and Nashik with lat/lng nodes, named routes and a WYFN binary export."
+      content="A live-map truck simulation for Mumbai, Pune and Nashik using OpenStreetMap road tiles and simulated fleet telemetry."
     />
     <link rel="stylesheet" href="/static/network.css" />
   </head>
@@ -25,69 +25,46 @@
             </svg>
           </span>
           <div class="brand-copy">
-            <div class="brand-title">
-              Wayfinder <span>Network Lab</span>
-            </div>
-            <div class="brand-sub">
-              Synthetic road graphs · Mumbai / Pune / Nashik · WGS84
-            </div>
+            <div class="brand-title">Wayfinder <span>Fleet Simulation</span></div>
+            <div class="brand-sub">Live road map · Simulated truck movement · Western India</div>
           </div>
-          <span class="badge badge-synthetic">SYNTHETIC</span>
+          <span id="map-status" class="badge badge-live">MAP CONNECTING</span>
         </div>
 
         <div class="top-actions">
-          <label class="seed-control" title="Deterministic generator seed">
-            <span>Seed</span>
-            <input id="seed-input" type="number" min="0" step="1" />
+          <div class="simulation-clock"><span class="clock-dot"></span><span>SIM TIME</span><strong id="simulation-clock">08:00</strong></div>
+          <label class="sim-speed-control">Speed
+            <select id="simulation-speed" aria-label="Simulation speed">
+              <option value="60">1×</option>
+              <option value="120">2×</option>
+              <option value="240">4×</option>
+            </select>
           </label>
-          <button id="regenerate" class="button button-primary" type="button">
-            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-              <path d="M16.2 8.4A6.5 6.5 0 1 0 16 12" />
-              <path d="M16.5 4.2v4.5H12" />
-            </svg>
-            Regenerate
-          </button>
-          <div class="download-group">
-            <button id="download-bin" class="button" type="button">
-              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                <path d="M10 3v9m0 0 3.4-3.4M10 12 6.6 8.6M4 14.5v1.2A1.3 1.3 0 0 0 5.3 17h9.4a1.3 1.3 0 0 0 1.3-1.3v-1.2" />
-              </svg>
-              .bin
-            </button>
-            <button id="download-json" class="button button-quiet" type="button">
-              JSON
-            </button>
-          </div>
+          <button id="simulation-toggle" class="button button-primary" type="button">Pause simulation</button>
+          <button id="simulation-reset" class="button" type="button">Reset fleet</button>
         </div>
       </header>
 
       <main class="workspace">
         <section class="map-card" aria-label="Interactive city network map">
           <div id="map-shell" class="map-shell">
+            <div id="map-tiles" class="map-tiles" aria-hidden="true"></div>
             <canvas id="map"></canvas>
 
             <div class="map-overlay map-top-left">
               <div id="city-chips" class="city-chips" role="group" aria-label="City filter"></div>
               <div class="layer-row" role="group" aria-label="Map layers">
                 <label class="layer-toggle">
-                  <input id="layer-local" type="checkbox" checked />
-                  <span>Local</span>
+                  <input id="layer-trucks" type="checkbox" checked />
+                  <span>Trucks</span>
                 </label>
                 <label class="layer-toggle">
-                  <input id="layer-arterial" type="checkbox" checked />
-                  <span>Arterial</span>
+                  <input id="layer-live-routes" type="checkbox" checked />
+                  <span>Live routes</span>
                 </label>
                 <label class="layer-toggle">
-                  <input id="layer-highway" type="checkbox" checked />
-                  <span>Highway</span>
-                </label>
-                <label class="layer-toggle">
-                  <input id="layer-nodes" type="checkbox" checked />
-                  <span>Nodes</span>
-                </label>
-                <label class="layer-toggle">
-                  <input id="layer-labels" type="checkbox" checked />
-                  <span>Labels</span>
+                  <input id="layer-network" type="checkbox" />
+                  <span>Graph overlay</span>
                 </label>
               </div>
             </div>
@@ -100,18 +77,16 @@
 
             <div class="map-overlay map-bottom-left">
               <div class="legend">
-                <span><i class="dot dot-mumbai"></i>Mumbai</span>
-                <span><i class="dot dot-pune"></i>Pune</span>
-                <span><i class="dot dot-nashik"></i>Nashik</span>
-                <span><i class="line line-local"></i>Local</span>
-                <span><i class="line line-arterial"></i>Arterial</span>
-                <span><i class="line line-highway"></i>Highway</span>
-                <span><i class="line line-expressway"></i>Expressway</span>
+                <span><i class="truck-dot truck-moving"></i>Moving</span>
+                <span><i class="truck-dot truck-delayed"></i>Delayed</span>
+                <span><i class="line line-live-route"></i>Planned road route</span>
               </div>
             </div>
 
+            <div id="map-attribution" class="map-attribution"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a></div>
+
             <div id="map-hint" class="map-hint">
-              Drag to pan · scroll to zoom · click a node to inspect · click two nodes to route
+              Drag to pan · scroll to zoom · select a truck for live simulation details
             </div>
 
             <div id="tooltip" class="tooltip" hidden></div>
@@ -123,77 +98,81 @@
           <section class="panel">
             <div class="panel-heading">
               <div>
-                <h2>Network overview</h2>
-                <p id="overview-sub">All three cities plus inter-city corridors</p>
+                <h2>Fleet simulation</h2>
+                <p id="fleet-subtitle">Preparing road routes for simulated vehicles</p>
               </div>
-              <span id="validation" class="badge">checking…</span>
+              <span id="fleet-live-status" class="badge badge-live">STARTING</span>
             </div>
             <div class="stat-grid">
-              <div class="stat">
-                <span>Nodes</span>
-                <strong id="stat-nodes">—</strong>
+              <div class="stat"><span>Trucks</span><strong id="sim-stat-total">—</strong></div>
+              <div class="stat"><span>Moving</span><strong id="sim-stat-moving">—</strong></div>
+              <div class="stat"><span>Delayed</span><strong id="sim-stat-delayed">—</strong></div>
+              <div class="stat"><span>Fleet distance</span><strong id="sim-stat-distance">—</strong></div>
+            </div>
+            <div id="city-breakdown" class="city-breakdown fleet-city-breakdown"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-heading">
+              <div><h2>Selected truck</h2><p>Position, trip progress and simulated telemetry</p></div>
+            </div>
+            <div id="selected-truck" class="selected-truck"><p class="empty">Choose a moving truck on the map or in the fleet list.</p></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-heading">
+              <div><h2>Fleet activity</h2><p>Truck trips following road-network routes</p></div>
+              <span id="fleet-count" class="count-pill">0 trucks</span>
+            </div>
+            <div id="fleet-list" class="fleet-list"><p class="empty">Waiting for route data…</p></div>
+          </section>
+
+          <details class="network-tools-panel">
+            <summary><span><strong>Routing engine & graph tools</strong><small>Local C++ router · synthetic graph diagnostics</small></span><i>＋</i></summary>
+            <div class="network-tools-content">
+          <section class="panel network-overview-panel">
+            <div class="panel-heading"><div><h2>Routing graph</h2><p id="overview-sub">Local network used by the C++ route preview</p></div><span id="validation" class="badge">checking…</span></div>
+            <div class="graph-tool-controls">
+              <div class="stat-grid">
+                <div class="stat"><span>Nodes</span><strong id="stat-nodes">—</strong></div>
+                <div class="stat"><span>Edges</span><strong id="stat-edges">—</strong></div>
+                <div class="stat"><span>Road length</span><strong id="stat-km">—</strong></div>
+                <div class="stat"><span>Avg degree</span><strong id="stat-degree">—</strong></div>
+                <div class="stat"><span>Named routes</span><strong id="stat-routes">—</strong></div>
+                <div class="stat"><span>Components</span><strong id="stat-components">—</strong></div>
               </div>
-              <div class="stat">
-                <span>Edges</span>
-                <strong id="stat-edges">—</strong>
-              </div>
-              <div class="stat">
-                <span>Road length</span>
-                <strong id="stat-km">—</strong>
-              </div>
-              <div class="stat">
-                <span>Avg degree</span>
-                <strong id="stat-degree">—</strong>
-              </div>
-              <div class="stat">
-                <span>Named routes</span>
-                <strong id="stat-routes">—</strong>
-              </div>
-              <div class="stat">
-                <span>Components</span>
-                <strong id="stat-components">—</strong>
+              <div id="graph-city-breakdown" class="city-breakdown"></div>
+              <div class="graph-control-row">
+                <label class="seed-control"><span>Seed</span><input id="seed-input" type="number" min="0" step="1" /></label>
+                <button id="regenerate" class="button button-small" type="button">Regenerate graph</button>
+                <label class="layer-toggle"><input id="layer-local" type="checkbox" /><span>Local roads</span></label>
+                <label class="layer-toggle"><input id="layer-arterial" type="checkbox" /><span>Arterials</span></label>
+                <label class="layer-toggle"><input id="layer-highway" type="checkbox" /><span>Highways</span></label>
+                <label class="layer-toggle"><input id="layer-nodes" type="checkbox" /><span>Nodes</span></label>
+                <label class="layer-toggle"><input id="layer-labels" type="checkbox" /><span>Labels</span></label>
               </div>
             </div>
-            <div id="city-breakdown" class="city-breakdown"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-heading"><div><h2>Node inspector</h2><p>Exact coordinates and local connectivity</p></div></div>
+            <div class="node-search"><input id="node-search" type="number" min="0" step="1" placeholder="Go to node ID…" /><button id="node-search-go" class="button button-small button-quiet" type="button">Go</button></div>
+            <div id="inspector" class="inspector"><p class="empty">Select a node with the graph overlay enabled.</p></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-heading">
+              <div><h2>Route preview</h2><p>Run the local C++ path search</p></div>
+              <select id="path-mode" class="select" aria-label="Route weighting"><option value="distance">Shortest distance</option><option value="time">Fastest time</option></select>
+            </div>
+            <div id="planner" class="planner"><p class="empty">Click two graph nodes to calculate a route.</p></div>
           </section>
 
           <section class="panel">
             <div class="panel-heading">
               <div>
-                <h2>Node inspector</h2>
-                <p>Exact latitude / longitude and local connectivity</p>
-              </div>
-            </div>
-            <div class="node-search">
-              <input id="node-search" type="number" min="0" step="1" placeholder="Go to node ID…" />
-              <button id="node-search-go" class="button button-small button-quiet" type="button">Go</button>
-            </div>
-            <div id="inspector" class="inspector">
-              <p class="empty">Click any node on the map to inspect it.</p>
-            </div>
-          </section>
-
-          <section class="panel">
-            <div class="panel-heading">
-              <div>
-                <h2>Route preview</h2>
-                <p>Frontend Dijkstra check against the same graph</p>
-              </div>
-              <select id="path-mode" class="select" aria-label="Route weighting">
-                <option value="distance">Shortest distance</option>
-                <option value="time">Fastest time</option>
-              </select>
-            </div>
-            <div id="planner" class="planner">
-              <p class="empty">Click a start node, then a destination node.</p>
-            </div>
-          </section>
-
-          <section class="panel">
-            <div class="panel-heading">
-              <div>
-                <h2>Named routes</h2>
-                <p>Corridors tagged in both JSON and the binary</p>
+                <h2>Graph corridors</h2>
+                <p>Synthetic corridors included in the C++ data file</p>
               </div>
               <span id="route-count" class="count-pill">—</span>
             </div>
@@ -228,7 +207,10 @@
             <button id="copy-seed" class="button button-quiet button-full" type="button">
               Copy seed &amp; coordinates note
             </button>
+            <div class="download-group"><button id="download-bin" class="button button-small" type="button">Download .bin</button><button id="download-json" class="button button-small button-quiet" type="button">Download JSON</button></div>
           </section>
+            </div>
+          </details>
         </aside>
       </main>
     </div>
