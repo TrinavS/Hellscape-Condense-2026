@@ -67,5 +67,5 @@ if (
     atexit.register(_stop_backend_kafka_consumer)
 
 if __name__ == "__main__":
-    app.run(port=6050, debug=True)
+    app.run(port=8020, debug=True)
 
