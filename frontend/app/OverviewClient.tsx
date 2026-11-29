@@ -48,15 +48,6 @@ export default function OverviewPage() {
       <article className="stat-card"><div className="stat-top"><span className="stat-label">Active trips</span><span className="stat-icon teal-icon"><Icon name="route" /></span></div><div className="stat-value">{dashboardActiveTrips} <span className="stat-change neutral-change">{liveDataLoaded ? "Saved" : "On schedule"}</span></div><div className="stat-foot">{dashboardTripsInProgress} in progress <strong>· {dashboardTripsScheduled} scheduled</strong></div></article>
       <article className="stat-card"><div className="stat-top"><span className="stat-label">Fleet utilisation</span><span className="stat-icon charcoal-icon"><Icon name="grid" /></span></div><div className="stat-value">{dashboardUtilisation}<span className="value-unit">%</span><span className="stat-change positive">{overviewPerformance?.change_percent == null ? (liveDataLoaded ? "Live" : "↑ 4.2%") : `${overviewPerformance.change_percent >= 0 ? "↑" : "↓"} ${Math.abs(overviewPerformance.change_percent).toFixed(1)}%`}</span></div><div className="stat-foot">{overviewPerformance ? `Historical average · last ${overviewPerformance.period} days` : <>Vehicles currently <strong>on trip</strong></>}</div></article>
     </div>
-
-    <ControlCenter
-      requests={dispatchRequests}
-      activeTrips={backendTrips.filter(trip => trip.status === "ONGOING")}
-      canDispatch={canManageTrips}
-      onRetry={async id => { await retryDispatchRequest(id); setDispatchRequests(await (await import("./fleetApi")).getDispatchRequests()); notify("Request queued for another assignment attempt"); }}
-      onRequestAccepted={async () => { await refreshRequests(); }}
-    />
-
     <div className="insight-shortcuts" aria-label="Fleet insights">
       <button onClick={() => setInsight("utilisation")}><span className="insight-glyph"><Icon name="route" size={16} /></span><span><strong>Utilisation trend</strong><small>76% · up 4.2% this week</small></span><Icon name="arrow" size={15} /></button>
       <button onClick={() => setInsight("fatigue")}><span className="insight-glyph"><Icon name="clock" size={16} /></span><span><strong>Driver fatigue</strong><small>1 driver needs a break</small></span><Icon name="arrow" size={15} /></button>
@@ -77,6 +68,15 @@ export default function OverviewPage() {
         <button className="schedule-link" onClick={() => navigateTo("Trips")}>View trip schedule <Icon name="arrow" size={15} /></button>
       </section>
     </div>
+
+    <ControlCenter
+      requests={dispatchRequests}
+      activeTrips={backendTrips.filter(trip => trip.status === "ONGOING")}
+      canDispatch={canManageTrips}
+      onRetry={async id => { await retryDispatchRequest(id); setDispatchRequests(await (await import("./fleetApi")).getDispatchRequests()); notify("Request queued for another assignment attempt"); }}
+      onRequestAccepted={async () => { await refreshRequests(); }}
+    />
+
 
     <FleetTable vehicles={vehicles.slice(0, 5)} onView={() => navigateTo("Vehicles")} onSelectVehicle={setSelectedVehicle} onRemove={() => notify("Open the Vehicles page to manage vehicles.")} canManage={false} />
 

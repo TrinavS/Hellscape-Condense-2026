@@ -1329,6 +1329,7 @@ button:disabled {
 }
 
 .fleet-panel {
+  margin-top: 15px;
   padding-bottom: 0
 }
 
