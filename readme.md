@@ -1,90 +1,123 @@
 # Wayfinder Fleet Operations
 
-Wayfinder is a fleet operations dashboard with a Flask/MongoDB backend, a C++17 dispatch optimizer, a live simulation map, Kafka ingestion, and an ORS-based route/geocoding integration. Operators can dispatch trips manually or submit incoming requests for automatic batched assignment.
+Wayfinder is a fleet operations workspace for managing vehicles, drivers, trips, dispatch requests, maintenance, and operating costs. It combines a Next.js dashboard, a Flask API backed by MongoDB, a C++17 assignment optimizer exposed to Python with pybind11, and an optional Kafka telemetry pipeline. A separate Flask simulation viewer can publish repeatable vehicle telemetry for demonstrations.
 
-## Features
+The fleet shown in the simulator is synthetic. The application does not connect to or control real trucks. Route and duration values from public routing services are estimates and do not include live traffic.
 
-- Vehicle and driver directories with role-protected backend operations.
-- Vehicle creation requires a unique registration ID and a place name; the backend geocodes the place and stores resolved coordinates. The vehicle directory shows registration and backend vehicle IDs.
-- Manual trip assignment using the C++ fleet engine, which selects available vehicles and compatible drivers.
-- Automatic dispatch for queued requests, with a configurable batching window and retries when resources become available.
-- Request lifecycle tracking: `RECEIVED`, `PLANNED`, `ASSIGNED`, `ACTIVE`, `COMPLETED`, and `BLOCKED`, including reasons such as `NO_DRIVER`.
-- Place-name trip entry. The backend resolves pickup and drop-off names with OpenRouteService (ORS), then uses the resulting coordinates for assignment and route calculation.
-- ORS road geometry, route distance and estimated duration, plus reverse-geocoded place labels when configured.
-- Kafka production by the deterministic five-vehicle simulation and Kafka consumption of vehicle GPS/status events and dispatch requests. Telemetry updates backend locations and appears on the live map.
-- Telemetry uses versioned JSON events with WGS84 `{ "lat", "lon" }` coordinates; see [backend/TELEMETRY_FORMAT.md](backend/TELEMETRY_FORMAT.md). The simulation publishes to Kafka; the backend consumes the configured topic.
-- Control center for active work, upcoming assignments, blocked requests, and fleet alerts; operators can retry blocked requests, start/complete trips, or use manual assignment.
-- Maintenance scheduling and status updates. Vehicles under active maintenance are excluded from dispatch.
-- Fleet map viewer using the generated regional network as its backdrop and backend-supplied vehicle positions and saved routes.
-- Costing workspace for fuel and energy estimates. Its editable assumptions and fill-up history remain in browser local storage.
+## What the application does
+
+- **Overview and control center:** Summarizes vehicles, drivers, active trips, utilization, fatigue, fuel watchlists, and alerts. The dispatch control center shows queued, assigned, and blocked requests, and supports retrying blocked work.
+- **Vehicles and drivers:** Browse and manage fleet records, filter directories, and inspect vehicle and driver details. Vehicle registration IDs must be unique. New vehicles can be located from a place name through OpenRouteService (ORS), or supplied coordinates.
+- **Trips and dispatch:** Assign trips manually or submit delivery requests for automatic batched assignment. The backend checks vehicle availability and capacity and driver compatibility, then calls the C++ optimizer. Requests move through `RECEIVED`, `PLANNED`, `ASSIGNED`, `ACTIVE`, `COMPLETED`, or `BLOCKED`; blocked requests include a reason and can be retried. Managers and admins can start and complete trips.
+- **Routing and places:** ORS can resolve pickup and drop-off place names, calculate road geometry, distance, and estimated duration, and provide place labels. Routing enriches saved assignments when available; estimates are not live-traffic ETAs.
+- **Live map and telemetry:** View saved fleet locations, movement data, and trip routes on the map. The standalone simulator moves five test vehicles along a configured road route and can publish telemetry to Kafka. The dashboard consumes persisted locations from the backend.
+- **Maintenance:** Schedule vehicle maintenance and update its status. Vehicles in active maintenance are excluded from dispatch and can become available again when maintenance is completed or cancelled, if no other active record remains.
+- **Driver shifts and fatigue:** Record driving shifts and breaks and calculate an explainable operational fatigue estimate from recorded activity. It is an estimate, not a medical assessment or prediction.
+- **Costing:** Review estimated trip fuel or energy spend by powertrain, adjust price and efficiency assumptions, use the trip cost calculator, export estimates, and print a summary. Fuel fill-ups are recorded through the backend; costing assumptions and the fill-up history view also use browser local storage. Estimates are planning inputs, not live prices or a full accounting ledger.
+- **Accounts and access:** Users sign in with a role-based account. Admins can create staff accounts and manage access; managers handle fleet operations; HR manages driver and maintenance workflows; accountants have fleet read access and costing access. Protected operations are enforced by backend role checks as well as role-aware navigation and controls in the frontend. There is no separate Viewer account role in the current implementation.
+- **Workspace preferences:** Toggle light and dark themes; the theme preference is saved in browser local storage.
+
+## Architecture
+
+```text
+Next.js dashboard (port 3000)
+  ├─ authenticated API proxy ──> Flask backend (port 8020 by default)
+  │                                ├─ MongoDB records
+  │                                ├─ C++17 assignment engine (pybind11)
+  │                                ├─ ORS geocoding and directions (optional key)
+  │                                └─ Kafka consumer (optional)
+  └─ embedded simulation viewer <── Flask simulation service (port 6060)
+                                      └─ Kafka telemetry producer (optional)
+```
+
+The browser calls the Next.js API proxy, which forwards requests to Flask. The Flask backend stores application data in MongoDB, applies authorization, and coordinates the optimizer and external integrations. When Kafka is configured, the simulation publishes versioned telemetry events and the backend consumes them to update registered vehicle locations and telemetry records. See [backend/TELEMETRY_FORMAT.md](backend/TELEMETRY_FORMAT.md) for event schemas and examples.
 
 ## Repository layout
 
 ```text
 backend/
-  __main__.py                 Flask application entry point
-  src/routes/                 Authenticated fleet, trip, maintenance, costing, and dashboard APIs
-  src/models/                 MongoEngine models, including telemetry and dispatch requests
-  src/services/               C++ engine adapter, automatic dispatch, Kafka, and ORS clients
-  core/                       C++ fleet optimizer and pybind11 bindings
-  TELEMETRY_FORMAT.md         Kafka event schema and examples
+  __main__.py                 Flask application and optional Kafka consumer startup
+  src/auth/                   Login, staff account creation, and JWT authentication
+  src/routes/                 Fleet, trip, dashboard, maintenance, fatigue, and costing APIs
+  src/models/                 MongoEngine documents for fleet and operations data
+  src/services/               Dispatch, optimizer adapter, Kafka, ORS, and fatigue services
+  core/                       C++17 assignment optimizer, pybind11 bindings, tests, benchmark
+  TELEMETRY_FORMAT.md         Kafka event format and dispatch request contract
 frontend/
-  app/                        Next.js dashboard and backend API proxy
+  app/                        Next.js App Router dashboard and API proxy
 simulation/
-  __main__.py                 Flask simulation/map service on port 6060
-  static/network/             Generated map network artifacts
+  __main__.py                 Standalone map and simulation service on port 6060
+  static/network/             Synthetic regional graph and routing artifacts
+docs/
+  diagrams/                   Architecture, dispatch, and telemetry pipeline diagrams
 ```
+
+## Requirements
+
+- Python 3.10 or newer (the Docker image currently uses Python 3.13)
+- Node.js and npm
+- MongoDB
+- A C++17 compiler, CMake, and Python development headers to build the optimizer
+- Kafka only if using streamed telemetry or Kafka dispatch requests
+- An ORS API key for place-name geocoding and ORS directions
 
 ## Configuration
 
-Create an untracked `.env` file in the repository root. Start from `.env.example` and provide at least:
+Create a root `.env` file from [`.env.example`](.env.example). At minimum, set:
 
 ```dotenv
-DB_URI=mongodb://...
-JWT_SECRET_KEY=use-a-long-random-secret
+DB_URI=mongodb://localhost:27017/wayfinder
+JWT_SECRET_KEY=replace-with-a-long-random-secret
 OPENROUTESERVICE_API_KEY=your-ors-key
 ```
 
-The ORS API key is used by the backend only. Place-name lookup and road directions require a valid key and available account quota. The route profile defaults to `driving-hgv`; set `OPENROUTESERVICE_PROFILE=driving-car` if that profile is appropriate for your ORS account. ORS estimates are not live-traffic ETAs.
+`DB_URI` and `JWT_SECRET_KEY` are required by the backend. The ORS key is needed for place-name lookup and ORS route requests. The default profile is `driving-hgv`; set `OPENROUTESERVICE_PROFILE=driving-car` if that profile is enabled for your account. The ORS base URL and geocoding URL can be overridden with the variables in `.env.example`.
 
-Automatic request batching defaults to two seconds. Set `DISPATCH_BATCH_WINDOW_SECONDS` to adjust it. Other ORS base URL settings are documented in `.env.example`.
+Automatic dispatch collects requests for `DISPATCH_BATCH_WINDOW_SECONDS` (default `2`) before planning a batch. The backend listens on `PORT` (default `8020` when run directly). The Docker image defaults to port `8020` as well.
 
-### Kafka
+### Kafka settings
 
-Configure the producer and consumer with the same `KAFKA_*` variables: `KAFKA_BOOTSTRAP_SERVERS`, `KAFKA_TOPICS`, and the optional SASL/SSL settings. `KAFKA_TOPICS` must name one topic for the simulation producer (and may list several topics or patterns for the backend consumer). Set `SIMULATION_VEHICLE_IDS` to five existing backend UUIDs reserved for simulation. Optional settings include `KAFKA_AUTO_OFFSET_RESET` and SASL/SSL variables described in `backend/src/services/kafka_consumer.py`. Leave `KAFKA_MESSAGE_HANDLER` unset to use the built-in fleet event handler. Unknown/non-JSON records are logged and ignored; invalid recognized events are not silently applied.
+The producer and consumer share `KAFKA_BOOTSTRAP_SERVERS`, `KAFKA_TOPICS`, and optional SASL/SSL settings. Configure `KAFKA_TOPICS` as the single producer topic for the simulator; the backend consumer accepts a comma-separated topic list or pattern. Set `SIMULATION_VEHICLE_IDS` to five comma-separated UUIDs for vehicles already registered in MongoDB and reserved for the simulator. Other simulation settings include `SIMULATION_ROUTE_ID`, `SIMULATION_SPEED_KPH`, and `SIMULATION_TELEMETRY_INTERVAL_SECONDS`.
 
-Supported event types are:
+The backend starts an in-process consumer when broker and topic values are present; set `KAFKA_CONSUMER_ENABLED=0` to disable it. The consumer reads partitions directly without a consumer group and does not commit offsets, so restarts resume according to `KAFKA_AUTO_OFFSET_RESET` (default `latest`). The provided Docker command uses one worker because each worker would otherwise consume each message independently. Keep broker, database, JWT, and ORS credentials out of source control.
 
-- `vehicle.telemetry`: registered vehicle ID, location, moving/speed fields, status, and optional trip lifecycle update.
-- `dispatch.request`: request ID, load, pickup/drop-off place names or coordinates, and priority.
+## Build the C++ assignment engine
 
-See [backend/TELEMETRY_FORMAT.md](backend/TELEMETRY_FORMAT.md) for full payloads. A single consumer thread starts inside the backend process when broker and topic settings are present (disable it with `KAFKA_CONSUMER_ENABLED=0`). It reads every partition directly without joining a consumer group, so no group ACL is needed; offsets are not committed, so each start resumes from `KAFKA_AUTO_OFFSET_RESET` (`latest` by default) and each running instance sees all partitions. Fetch buffers are capped and polls are limited to 100 records to keep memory bounded. Keep API keys, broker credentials, and database credentials out of source control.
-
-## Run the backend
-
-Install Python dependencies and build the C++ extension first. From the repository root:
+From the repository root, install Python dependencies and build the pybind11 module:
 
 ```bash
 python -m pip install -r requirements.txt
+python -m pip install pybind11
+cmake -S backend/core -B backend/core/build `
+  -DBUILD_PYTHON_BINDINGS=ON `
+  -DBUILD_ENGINE_TESTS=ON `
+  -DBUILD_ENGINE_BENCHMARKS=ON `
+  -Dpybind11_DIR="$(python -m pybind11 --cmakedir)"
+cmake --build backend/core/build --config Release --parallel
+```
+
+The backend must be able to import the compiled extension from `backend/core/build`, or from the location set in `FLEET_ENGINE_PATH`. To run the optional native checks and benchmark after building:
+
+```bash
+ctest --test-dir backend/core/build --output-on-failure
+backend/core/build/assignment_bench
+```
+
+## Run locally
+
+Start each service in its own terminal from the repository root unless the command says otherwise.
+
+### Backend
+
+With MongoDB running, root `.env` configured, and the C++ module built:
+
+```bash
 python -m backend
 ```
 
-The backend listens on port `6050` by default (`PORT` overrides it). MongoDB and `JWT_SECRET_KEY` must be configured. The C++ optimizer must be importable from `backend/core/build` or the path selected by `FLEET_ENGINE_PATH`.
+The Flask API listens on `http://127.0.0.1:8020` by default. The API health endpoint is `/api/test`.
 
-The Docker image runs gunicorn with one worker and two threads; that same worker also hosts the Kafka consumer thread. Keep the worker count at one: a group-less consumer in each worker would process every message more than once. Set `MEMORY_LOG_INTERVAL_SECONDS` (for example `60`) to log container RSS when diagnosing memory pressure.
-
-### Manual and automatic dispatch
-
-- The dashboard's Trips page provides manual optimization and assignment.
-- The Control Center accepts place names and queues requests for batched automatic assignment.
-- Authenticated `POST /api/trip/requests` accepts one request or a `{ "requests": [...] }` batch. Place endpoints can be `{ "place": "Indiranagar, Bengaluru" }` or coordinate objects.
-- The Kafka `dispatch.request` event uses the same place-name or coordinate format.
-- Blocked requests remain visible with their engine reason. They can be retried manually or automatically when relevant fleet resources become available.
-- Managers and administrators can start and complete assigned trips from the Trips page. Completion releases eligible reserved capacity and driver resources.
-
-## Run the frontend
-
-Requirements: Node.js and npm.
+### Frontend
 
 ```bash
 cd frontend
@@ -92,45 +125,39 @@ npm ci
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). The frontend proxies API calls to `http://127.0.0.1:6050` by default; set `BACKEND_API_URL` to override it. For the standalone simulation viewer, set `NEXT_PUBLIC_SIMULATION_URL` if it is not at `http://127.0.0.1:6060`.
+Open [http://localhost:3000](http://localhost:3000). The frontend API proxy defaults to `http://127.0.0.1:8020`; set `BACKEND_API_URL` to use a different backend address. The embedded viewer defaults to `http://127.0.0.1:6060`; set `NEXT_PUBLIC_SIMULATION_URL` when the viewer is hosted elsewhere.
 
-## Run the simulation map
+The dashboard requires a user account. Create the initial administrator using the backend's documented seed helper, then sign in; admins can create manager, accountant, and HR accounts from the RBAC page. Public registration, if used through the API, creates an HR account and should not be treated as administrator provisioning.
 
-From the repository root:
+### Simulation and live map
 
 ```bash
 python -m simulation
 ```
 
-The viewer listens on port `6060`. In standalone mode, it simulates five vehicles on one fixed route and publishes a vehicle telemetry snapshot to Kafka once per configured interval. Two vehicles start at the source and three start at fixed points along the route; all stop at the destination. In backend map mode, the dashboard continues to send its authenticated fleet snapshot to the map using a window message. The map displays registered vehicle positions, telemetry movement/speed, and saved trip road geometry.
+Open [http://127.0.0.1:6060](http://127.0.0.1:6060) for the standalone viewer. It loads visible OpenStreetMap tiles and a configured road route through the simulation's OSRM-backed endpoint, then moves five simulated vehicles along the route. Controls include pause/resume, reset, and 1×/2×/4× simulation time. The synthetic regional road graph is available in the viewer's graph tools and is also exported for the local C++ routing work. See [simulation/README.md](simulation/README.md) for route options, graph tooling, Kafka producer setup, and map service notes.
 
-## Build the C++ engine
+For backend mode in the dashboard, run the backend, frontend, and simulation service. The dashboard sends a restricted fleet snapshot to the embedded map; it does not send authentication tokens or driver contact/license data. Backend map positions reflect saved backend locations and telemetry, and trip route geometry comes from saved trip data.
 
-Requirements: a C++17 compiler, CMake, Python development headers, and pybind11.
+### Docker backend
 
-```bash
-python -m pip install pybind11
-cmake -S backend/core -B backend/core/build \
-  -DBUILD_PYTHON_BINDINGS=ON \
-  -DBUILD_ENGINE_TESTS=ON \
-  -DBUILD_ENGINE_BENCHMARKS=ON \
-  -Dpybind11_DIR="$(python -m pybind11 --cmakedir)"
-cmake --build backend/core/build -j
-```
+Build the backend image from the repository root with `docker build -t wayfinder-backend .`, then provide the required environment variables when running it. The image builds the C++ extension and starts Gunicorn on port `8020`. It includes the Flask backend, not the Next.js frontend or the simulation viewer.
 
-Native checks and the optional benchmark can be run with `ctest --test-dir backend/core/build --output-on-failure` and `backend/core/build/assignment_bench`.
+## Dispatch workflow
 
-## Access control and operational notes
+Manual assignments are available in the Trips workspace. For queued assignment, an authenticated manager or admin can submit `POST /api/trip/requests` with one request or a `{ "requests": [...] }` batch. A pickup/drop endpoint may be a place string, `{ "place": "..." }`, or a coordinate object. Requests are briefly batched, checked against eligible fleet resources, and passed to the C++ assignment engine. A successful match reserves vehicle capacity and the driver and saves the trip; a request without a match is recorded as blocked with a reason. Blocked requests can be retried manually or reconsidered when eligible fleet resources become available.
 
-- Backend endpoints enforce role-based permissions. The frontend hides management actions that are not available to the signed-in role; backend authorization remains authoritative.
-- Vehicle telemetry is accepted only for vehicle IDs already registered in the backend.
-- The generated simulation network is synthetic; ORS route geometry is separate from that backdrop.
-- ORS requests are made by the backend. Geocoding or directions failures are surfaced to place-name intake or logged for routing, respectively; no guessed coordinates are substituted.
-- Costing rates and efficiencies are planning assumptions, not live market prices or an accounting ledger. Costing preferences and fill-up history are stored in browser local storage, not MongoDB.
+The Kafka consumer also accepts `dispatch.request` events. See [backend/TELEMETRY_FORMAT.md](backend/TELEMETRY_FORMAT.md) for required fields and examples. Managers and admins can start or complete assigned trips in the application; completing a trip releases eligible driver and vehicle resources.
+
+## Access and data notes
+
+- Backend endpoints enforce roles. The frontend adapts navigation and controls to the signed-in role, while backend authorization is authoritative.
+- Current roles are `ADMIN`, `MANAGER`, `HR`, and `ACCOUNTANT`. Admins manage staff accounts; managers perform core fleet and trip operations; HR manages driver and maintenance workflows; accountants can view fleet and work with costing.
+- The simulator sends telemetry only for IDs already registered in the backend. Demo telemetry does not represent real truck GPS.
+- The generated network is synthetic and serves graph tools and fallback use. The standalone demo route uses OSRM road geometry; saved dispatch routes can use ORS geometry. These are distinct routing paths.
+- Costing assumptions and the fill-up history view are kept in browser local storage; fuel log records are stored through the backend. Do not treat estimated costs as a financial ledger.
+- OpenStreetMap tiles, the public OSRM demo, Kafka, MongoDB, and ORS are external services with their own availability and usage limits.
 
 ## License
 
 This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
-
-
-
