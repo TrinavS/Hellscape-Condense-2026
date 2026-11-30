@@ -2,7 +2,7 @@
 
 Wayfinder is a fleet operations workspace for managing vehicles, drivers, trips, dispatch requests, maintenance, and operating costs. It combines a Next.js dashboard, a Flask API backed by MongoDB, a C++17 assignment optimizer exposed to Python with pybind11, and an optional Kafka telemetry pipeline. A separate Flask simulation viewer can publish repeatable vehicle telemetry for demonstrations.
 
-The fleet shown in the simulator is synthetic. The application does not connect to or control real trucks. Route and duration values from public routing services are estimates and do not include live traffic.
+
 
 ## What the application does
 
@@ -153,7 +153,7 @@ The Kafka consumer also accepts `dispatch.request` events. See [backend/TELEMETR
 
 - Backend endpoints enforce roles. The frontend adapts navigation and controls to the signed-in role, while backend authorization is authoritative.
 - Current roles are `ADMIN`, `MANAGER`, `HR`, and `ACCOUNTANT`. Admins manage staff accounts; managers perform core fleet and trip operations; HR manages driver and maintenance workflows; accountants can view fleet and work with costing.
-- The simulator sends telemetry only for IDs already registered in the backend. Demo telemetry does not represent real truck GPS.
+- The simulator sends telemetry only for IDs already registered in the backend.
 - The generated network is synthetic and serves graph tools and fallback use. The standalone demo route uses OSRM road geometry; saved dispatch routes can use ORS geometry. These are distinct routing paths.
 - Costing assumptions and the fill-up history view are kept in browser local storage; fuel log records are stored through the backend. Do not treat estimated costs as a financial ledger.
 - OpenStreetMap tiles, the public OSRM demo, Kafka, MongoDB, and ORS are external services with their own availability and usage limits.
